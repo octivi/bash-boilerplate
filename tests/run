@@ -5,7 +5,7 @@
 #
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
 
-# >>> OBB:BEGIN variant=header
+# >>> OBB:BEGIN variant=header source=local version=local
 ################################################################################
 # Octivi Bash Boilerplate (OBB) Header
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
@@ -14,9 +14,10 @@
 # http://redsymbol.net/articles/unofficial-bash-strict-mode/
 set -o errexit -o nounset -o pipefail
 # Define common constants regardless if they are used in the script
-__my_name="$(basename "${BASH_SOURCE[0]}")"
+__my_name="$(basename -- "${BASH_SOURCE[0]}")"
 readonly __my_name
-__my_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+__my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+__my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
 readonly __my_dir
 __my_path="${__my_dir}/${__my_name}"
 # shellcheck disable=SC2034
@@ -144,6 +145,52 @@ read_template_line() {
   line="$(grep -m1 -E "${pattern}" "${file}" || true)"
   [[ -n ${line} ]] || fail "read_template_line: pattern '${pattern}' not found in ${file}"
   printf "%s\n" "${line}"
+}
+
+test_header_directory_resolution() {
+  local tmp=''
+  local script_path=''
+  tmp="$(mktemp -d)"
+  TMP_DIRS+=("${tmp}")
+  mkdir -p "${tmp}/work/-scripts with spaces" "${tmp}/search/-scripts with spaces"
+  cp "${OBB_HEADER_TEMPLATE}" "${tmp}/work/-scripts with spaces/probe"
+  cat <<'EOF' >> "${tmp}/work/-scripts with spaces/probe"
+printf '%s\n' "${__my_dir}"
+EOF
+
+  (
+    cd -- "${tmp}/work"
+    for script_path in '-scripts with spaces/probe' './-scripts with spaces/probe' "${tmp}/work/-scripts with spaces/probe"; do
+      run_and_capture env CDPATH="${tmp}/search:." bash -- "${script_path}"
+      assert_equal "${CAPTURED_STATUS}" "0"
+      assert_equal "${CAPTURED_OUTPUT}" "${tmp}/work/-scripts with spaces"
+    done
+    cd -- '-scripts with spaces'
+    run_and_capture env CDPATH="${tmp}/search:." bash probe
+    assert_equal "${CAPTURED_STATUS}" "0"
+    assert_equal "${CAPTURED_OUTPUT}" "${tmp}/work/-scripts with spaces"
+  )
+}
+
+test_header_dirname_failure_propagates() {
+  local tmp=''
+  tmp="$(mktemp -d)"
+  TMP_DIRS+=("${tmp}")
+  mkdir -p "${tmp}/bin"
+  cp "${OBB_HEADER_TEMPLATE}" "${tmp}/probe"
+  cat <<'EOF' >> "${tmp}/probe"
+printf 'UNREACHABLE\n'
+EOF
+  cat <<'EOF' > "${tmp}/bin/dirname"
+#!/usr/bin/env bash
+printf '.\n'
+exit 73
+EOF
+  chmod +x "${tmp}/bin/dirname"
+
+  run_and_capture env PATH="${tmp}/bin:${PATH}" bash "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "73"
+  assert_str_not_contains "${CAPTURED_OUTPUT}" 'UNREACHABLE'
 }
 
 test_help_shows_variant_values() {
@@ -367,6 +414,8 @@ main() {
   [[ -r "${OBB_FULL_TEMPLATE}" ]] || die 2 "Cannot read ${OBB_FULL_TEMPLATE}"
   [[ -r "${OBB_HEADER_TEMPLATE}" ]] || die 2 "Cannot read ${OBB_HEADER_TEMPLATE}"
 
+  run_test "header_directory_resolution" test_header_directory_resolution
+  run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
   run_test "help_shows_variant_values" test_help_shows_variant_values
   run_test "updates_single_header_block" test_updates_single_header_block
   run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
