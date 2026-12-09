@@ -237,7 +237,7 @@ test_templates_are_ready_and_runnable() {
 
 test_no_vendored_runtime_assets() {
   local runtime_dir="${SKILL_ROOT}/assets/runtime"
-  if [[ -d "${runtime_dir}" ]] && find "${runtime_dir}" -mindepth 1 -print -quit | grep -q .; then
+  if [[ -d "${runtime_dir}" ]] && grep -q . < <(find "${runtime_dir}" -mindepth 1 -print -quit); then
     fail "Found vendored runtime assets in ${runtime_dir}"
   fi
 }
