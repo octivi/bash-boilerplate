@@ -224,6 +224,38 @@ docker run -it --rm -v "$PWD":/work -w /work bash:3.2 bash
 - [ShellCheck](https://www.shellcheck.net/)
 - [Shellharden](https://github.com/anordal/shellharden)
 
+## Releasing
+
+Start on `main` with a clean working tree and the commits you want to release. Add a dated entry to
+the top of [CHANGELOG.md](CHANGELOG.md) using the version without the `v` prefix. For tag `v1.3.0`,
+use `## [1.3.0] - YYYY-MM-DD`, replace `YYYY-MM-DD` with the release date, and add the following
+link reference at the end of the changelog.
+
+```markdown
+[1.3.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.3.0
+```
+
+Run the following block in one shell session. Set `tag` to the version you are releasing,
+including the `v` prefix. The commands commit the changelog, create an annotated tag on that
+commit, and push `main` and the tag atomically. The remote accepts both updates or rejects both.
+
+```bash
+tag=v1.3.0
+git add -- CHANGELOG.md &&
+  git commit -m "docs: prepare changelog for $tag" &&
+  git tag -a "$tag" -m "chore: release $tag" &&
+  git push --atomic --no-follow-tags origin refs/heads/main "refs/tags/$tag"
+```
+
+The tag push starts the [Release workflow](.github/workflows/release.yml). Verify that it creates a
+[GitHub release](https://github.com/octivi/bash-boilerplate/releases) for the tag. The release
+should include the changelog notes, installation instructions, and these three files, each with a
+corresponding `.sha256` checksum file.
+
+- `octivi-bash-boilerplate`
+- `octivi-bash-boilerplate-header`
+- `octivi-bash-boilerplate-update`
+
 ## License
 
 All content is provided under the terms of [The MIT License](LICENSE).

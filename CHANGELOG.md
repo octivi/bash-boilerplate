@@ -1,6 +1,6 @@
 # Changelog
 
-## [v1.2.0] - 2026-07-30
+## [1.2.0] - 2026-07-30
 
 ### Added
 
@@ -10,7 +10,7 @@
 
 - Correct the `OBB:BEGIN` marker in `octivi-bash-boilerplate-update` so embedded header updates are recognized ([`c0b6959`](https://github.com/octivi/bash-boilerplate/commit/c0b6959)) (Marcin Engelmann)
 
-## [v1.1.0] - 2026-02-19
+## [1.1.0] - 2026-02-19
 
 ### Changed
 
@@ -31,12 +31,12 @@
 - Silence TTY errors in `spin()` when running without an attached TTY ([`1c40146`](https://github.com/octivi/bash-boilerplate/commit/1c40146)) (Marcin Engelmann)
 - Fix executable permission on `octivi-bash-boilerplate-update` so the updater can run directly after installation ([`afbb03d`](https://github.com/octivi/bash-boilerplate/commit/afbb03d)) (Marcin Engelmann)
 
-## [v1.0.0] - 2025-12-16
+## [1.0.0] - 2025-12-16
 
 ### Added
 
 - Publish the first public release of Octivi Bash Boilerplate ([`7813171`](https://github.com/octivi/bash-boilerplate/commit/7813171), [`8e830c5`](https://github.com/octivi/bash-boilerplate/commit/8e830c5)) (Marcin Engelmann)
 
-[v1.2.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.0
-[v1.1.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.1.0
-[v1.0.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.0.0
+[1.2.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.0
+[1.1.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.1.0
+[1.0.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.0.0
