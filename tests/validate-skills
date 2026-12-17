@@ -102,17 +102,6 @@ assert_file_not_contains() {
   fi
 }
 
-assert_files_equal() {
-  local a="$1"
-  local b="$2"
-  local diff_output=''
-  diff_output="$(diff -u "${a}" "${b}" || true)"
-  [[ -z "${diff_output}" ]] || {
-    print "${diff_output}"
-    fail "Files differ: ${a} vs ${b}"
-  }
-}
-
 assert_markers_balanced() {
   local file="$1"
   local rc=0
@@ -171,22 +160,11 @@ test_generate_workflow_wiring() {
 }
 
 test_generated_assets_are_up_to_date() {
-  local tmp=''
-  local snapshot=''
-
-  make_tmp_dir tmp
-  snapshot="${tmp}/snapshot"
-  mkdir -p "${snapshot}"
-
-  cp -a "${TEMPLATE_DIR}" "${snapshot}/templates"
-
-  run_and_capture "${GENERATE_TEMPLATES}"
-  assert_equal "${CAPTURED_STATUS}" "0"
-  assert_str_contains "${CAPTURED_OUTPUT}" "Generated skill templates."
-
-  assert_files_equal "${snapshot}/templates/header-only-script" "${TEMPLATE_DIR}/header-only-script"
-  assert_files_equal "${snapshot}/templates/full-obb-script-source" "${TEMPLATE_DIR}/full-obb-script-source"
-  assert_files_equal "${snapshot}/templates/full-obb-script-embedded" "${TEMPLATE_DIR}/full-obb-script-embedded"
+  local -a options=(--check)
+  if [[ -n ${EXPECTED_TEMPLATE_VERSION:-} ]]; then
+    options+=(--version "${EXPECTED_TEMPLATE_VERSION}")
+  fi
+  "${GENERATE_TEMPLATES}" "${options[@]}"
 }
 
 test_templates_are_ready_and_runnable() {
@@ -196,10 +174,10 @@ test_templates_are_ready_and_runnable() {
   local full_embedded=''
   local out_file=''
 
-  assert_file_contains "${TEMPLATE_DIR}/header-only-script" "# >>> OBB:BEGIN variant=header source=local version=local"
-  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-source" "# >>> OBB:BEGIN variant=header source=local version=local"
-  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=header source=local version=local"
-  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=full source=local version=local"
+  assert_file_contains "${TEMPLATE_DIR}/header-only-script" "# >>> OBB:BEGIN variant=header source=local version="
+  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-source" "# >>> OBB:BEGIN variant=header source=local version="
+  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=header source=local version="
+  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=full source=local version="
 
   make_tmp_dir tmp
   header="${tmp}/header.sh"
@@ -266,7 +244,6 @@ test_marker_sanity_across_skill_sources() {
 
 main() {
   require_command cp || die 2 "Cannot find cp"
-  require_command diff || die 2 "Cannot find diff"
   require_command find || die 2 "Cannot find find"
   require_command grep || die 2 "Cannot find grep"
   [[ -x "${GENERATE_TEMPLATES}" ]] || die 2 "Cannot execute ${GENERATE_TEMPLATES}"

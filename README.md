@@ -226,31 +226,35 @@ docker run -it --rm -v "$PWD":/work -w /work bash:3.2 bash
 
 ## Releasing
 
-Start on `main` with a clean working tree and the commits you want to release. Add a dated entry to
-the top of [CHANGELOG.md](CHANGELOG.md) using the version without the `v` prefix. For tag `v1.3.0`,
-use `## [1.3.0] - YYYY-MM-DD`, replace `YYYY-MM-DD` with the release date, and add the following
-link reference at the end of the changelog.
+Start on `main` with the commits you want to release. Add a dated entry at the top of
+[CHANGELOG.md](CHANGELOG.md) using the version without the `v` prefix. For tag `v1.4.0`, use
+`## [1.4.0] - YYYY-MM-DD`, replace `YYYY-MM-DD` with the release date, and add this link reference
+at the end of the changelog.
 
 ```markdown
-[1.3.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.3.0
+[1.4.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.4.0
 ```
 
-Run the following block in one shell session. Set `tag` to the version you are releasing,
-including the `v` prefix. The commands commit the changelog, create an annotated tag on that
-commit, and push `main` and the tag atomically. The remote accepts both updates or rejects both.
+Commit or set aside changes to other files, then run the release script with the tag you want to
+publish.
 
 ```bash
-tag=v1.3.0
-git add -- CHANGELOG.md &&
-  git commit -m "docs: prepare changelog for $tag" &&
-  git tag -a "$tag" -m "chore: release $tag" &&
-  git push --atomic --no-follow-tags origin refs/heads/main "refs/tags/$tag"
+./scripts/release v1.4.0
 ```
 
-The tag push starts the [Release workflow](.github/workflows/release.yml). Verify that it creates a
-[GitHub release](https://github.com/octivi/bash-boilerplate/releases) for the tag. The release
-should include the changelog notes, installation instructions, and these three files, each with a
-corresponding `.sha256` checksum file.
+The script regenerates the skill templates with the tag in their OBB markers (`version=v1.4.0` in
+this example) and records those updates and any pending changelog changes in a single release
+commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
+the tag to `origin` atomically. If the push fails, resolve the Git error and rerun the same command
+to retry with the local tag.
+
+The tag push starts the [Release workflow](.github/workflows/release.yml). It runs the
+[Tests workflow](.github/workflows/tests.yml) on the tagged commit, including template validation,
+and publishes only if every check passes. The push to `main` can trigger its own checks in parallel.
+
+Verify that the [GitHub release](https://github.com/octivi/bash-boilerplate/releases) includes the
+changelog notes, installation instructions, and these three files, each with a corresponding
+`.sha256` checksum file.
 
 - `octivi-bash-boilerplate`
 - `octivi-bash-boilerplate-header`

@@ -30,36 +30,87 @@ IFS=$'\n\t'
 ################################################################################
 # <<< OBB:END
 
-cd -- "${__my_dir}/.." || {
-  printf 'ERROR: Cannot enter repository root\n' >&2
-  exit 2
+readonly template_dir="${__my_dir}/../skills/octivi-bash-boilerplate/assets/templates"
+readonly updater="${__my_dir}/../octivi-bash-boilerplate-update"
+readonly tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+tmp_dir=''
+
+usage() {
+  printf 'Usage: %s [--version TAG] [--check]\n' "${__my_name}"
 }
 
-[[ -x "./octivi-bash-boilerplate-update" ]] || {
-  printf 'ERROR: Cannot execute ./octivi-bash-boilerplate-update\n' >&2
-  exit 2
+fail() {
+  printf 'ERROR: %s\n' "$2" >&2
+  exit "$1"
 }
 
-[[ -r "./skills/octivi-bash-boilerplate/assets/templates/header-only-script" \
-  && -w "./skills/octivi-bash-boilerplate/assets/templates/header-only-script" ]] || {
-  printf 'ERROR: Cannot read/write template ./skills/octivi-bash-boilerplate/assets/templates/header-only-script\n' >&2
-  exit 2
-}
-[[ -r "./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source" \
-  && -w "./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source" ]] || {
-  printf 'ERROR: Cannot read/write template ./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source\n' >&2
-  exit 2
-}
-[[ -r "./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded" \
-  && -w "./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded" ]] || {
-  printf 'ERROR: Cannot read/write template ./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded\n' >&2
-  exit 2
+stamp_templates() {
+  local version="$1"
+  shift
+  sed -E -i.bak "s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${version}/" "$@"
 }
 
-./octivi-bash-boilerplate-update --variant header \
-  "./skills/octivi-bash-boilerplate/assets/templates/header-only-script" \
-  "./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source"
-./octivi-bash-boilerplate-update \
-  "./skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded"
+# A difference is an expected result, handled by each caller.
+templates_match() {
+  local template
+  for template in "$@"; do
+    cmp -s -- "${template}" "${template_dir}/${template##*/}" || return 1
+  done
+}
 
-printf 'Generated skill templates.\n'
+main() {
+  local version='' check=0 stamped_version template
+  while (( $# > 0 )); do
+    case "$1" in
+      --version)
+        [[ $# -ge 2 && $2 =~ ${tag_pattern} ]] || fail 2 "Provide a release tag after --version."
+        version="$2"
+        shift 2
+        ;;
+      --check) check=1; shift ;;
+      -h|--help) usage; return ;;
+      *) usage >&2; fail 2 "Unknown argument: $1" ;;
+    esac
+  done
+
+  [[ -x "${updater}" ]] || fail 2 "Cannot execute ${updater}"
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf -- "${tmp_dir}"' EXIT
+  local -a templates=(header-only-script full-obb-script-source full-obb-script-embedded)
+  for template in "${templates[@]}"; do
+    cp -p -- "${template_dir}/${template}" "${tmp_dir}/${template}"
+  done
+
+  "${updater}" --variant header "${tmp_dir}/${templates[0]}" "${tmp_dir}/${templates[1]}"
+  "${updater}" "${tmp_dir}/${templates[2]}"
+  local -a generated=("${templates[@]/#/${tmp_dir}/}")
+  if [[ -n "${version}" ]]; then
+    stamp_templates "${version}" "${generated[@]}"
+  else
+    stamped_version=$(sed -n 's/^# >>> OBB:BEGIN variant=header source=local version=//p' "${template_dir}/${templates[0]}")
+    if [[ "${stamped_version}" =~ ${tag_pattern} ]]; then
+      # Preserve a release stamp only while all templates still match the sources.
+      stamp_templates "${stamped_version}" "${generated[@]}"
+      # shellcheck disable=SC2310
+      if ! templates_match "${generated[@]}"; then
+        stamp_templates local "${generated[@]}"
+      fi
+    fi
+  fi
+
+  if (( check )); then
+    # shellcheck disable=SC2310
+    templates_match "${generated[@]}" || fail 1 "Skill templates are out of date. Regenerate them for the current sources and release tag."
+    printf 'Skill templates are up to date.\n'
+    return
+  fi
+
+  for template in "${generated[@]}"; do
+    if ! cmp -s -- "${template}" "${template_dir}/${template##*/}"; then
+      mv -- "${template}" "${template_dir}/${template##*/}"
+    fi
+  done
+  printf 'Generated skill templates.\n'
+}
+
+main "$@"

@@ -13,12 +13,18 @@ name: Release
       - v*.*.*
 
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
   release:
     name: Create GitHub Release
+    needs: tests
     runs-on: ubuntu-slim
     permissions:
       contents: write
-
     steps:
       - name: Checkout repository code
         uses: actions/checkout@v7
