@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+#
+# Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
+#
+# https://mise.jdx.dev/configuration.html
+
+[settings]
+lockfile = false
+
+[tools]
+prettier = "latest"
+shellcheck = "latest"
+yamllint = "latest"

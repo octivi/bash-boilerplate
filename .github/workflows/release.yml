@@ -10,18 +10,24 @@ name: Release
 on:
   push:
     tags:
-      - "v*.*.*"
-
-permissions:
-  contents: write
+      - 'v*.*.*'
 
 jobs:
   release:
     name: Create GitHub Release
     runs-on: ubuntu-slim
+    permissions:
+      contents: write
 
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository code
+        uses: actions/checkout@v7
+
+      - name: Generate SHA256 checksum
+        run: |
+          sha256sum octivi-bash-boilerplate > octivi-bash-boilerplate.sha256
+          sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256
+          sha256sum octivi-bash-boilerplate-update > octivi-bash-boilerplate-update.sha256
 
       - name: Generate release notes
         id: release_notes
@@ -30,12 +36,6 @@ jobs:
           tag: ${{ github.ref_name }}
           changelog: CHANGELOG.md
           release_notes: release-notes.md
-
-      - name: Generate SHA256 checksum
-        run: |
-          sha256sum octivi-bash-boilerplate > octivi-bash-boilerplate.sha256
-          sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256
-          sha256sum octivi-bash-boilerplate-update > octivi-bash-boilerplate-update.sha256
 
       - name: Append install instructions to release notes
         run: |
@@ -60,6 +60,18 @@ jobs:
             || { echo "Checksum verification failed; aborting installation." >&2; exit 1; }
           ```
           EOF
+
+      - name: Install Prettier using mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: prettier
+
+      - name: Format release notes with Prettier
+        run: >-
+          prettier
+          --no-config --no-editorconfig
+          --prose-wrap never --embedded-language-formatting off
+          --write "${{ steps.release_notes.outputs.release_notes }}"
 
       - name: Publish release
         uses: softprops/action-gh-release@v3

@@ -24,11 +24,18 @@ jobs:
       - name: Check out repository code
         uses: actions/checkout@v7
 
-      - name: Run ShellCheck
-        uses: ludeeus/action-shellcheck@2.0.0
+      - name: Install tools using mise
+        uses: jdx/mise-action@v5
 
-      - name: Run skill validation
-        run: ./tests/validate-skills
+      - parallel:
+          - name: Validate YAML files (Yamllint)
+            run: ./tests/test_yaml
+
+          - name: Validate Shell scripts (Shellcheck)
+            run: ./tests/test_shell
+
+          - name: Validate skills
+            run: ./tests/validate-skills
 
       - name: Run tests
         run: ./tests/run
