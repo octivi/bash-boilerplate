@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0] - 2026-12-17
+
+### Fixed
+
+- Resolve script paths that start with `-` correctly, ignore `CDPATH` when locating scripts, and
+  stop if `dirname` fails ([#17](https://github.com/octivi/bash-boilerplate/issues/17))
+  ([`1a869cd`](https://github.com/octivi/bash-boilerplate/commit/1a869cd)) (Marcin Engelmann)
+- Report write errors when updating embedded OBB blocks and keep the affected scripts intact
+  ([`0ccee62`](https://github.com/octivi/bash-boilerplate/commit/0ccee62)) (Marcin Engelmann)
+- Return an error from `usage()` when it cannot read the script and from `print()` when it cannot
+  generate a timestamp ([`0ccee62`](https://github.com/octivi/bash-boilerplate/commit/0ccee62))
+  (Marcin Engelmann)
+
 ## [1.2.0] - 2026-07-30
 
 ### Added
@@ -37,6 +50,7 @@
 
 - Publish the first public release of Octivi Bash Boilerplate ([`7813171`](https://github.com/octivi/bash-boilerplate/commit/7813171), [`8e830c5`](https://github.com/octivi/bash-boilerplate/commit/8e830c5)) (Marcin Engelmann)
 
+[1.3.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.3.0
 [1.2.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.0
 [1.1.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.1.0
 [1.0.0]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.0.0
