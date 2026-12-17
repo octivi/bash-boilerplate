@@ -48,15 +48,6 @@ readonly __repo="${OBB_REPO:-octivi/bash-boilerplate}"
 readonly __release_base_default="https://github.com/${__repo}/releases/download"
 tmp_dir=''
 
-normalize_tag() {
-  local version="$1"
-  if [[ ${version} == v* ]]; then
-    printf "%s" "${version}"
-  else
-    printf "v%s" "${version}"
-  fi
-}
-
 download_asset() {
   local url="$1"
   local dst="$2"
@@ -80,13 +71,6 @@ verify_checksum_file() {
   fi
 }
 
-extract_variant_from_marker() {
-  local marker_line="$1"
-  if [[ ${marker_line} =~ variant=(full|header) ]]; then
-    printf "%s" "${BASH_REMATCH[1]}"
-  fi
-}
-
 emit_block_source() {
   local variant="$1"
   local source_file="$2"
@@ -95,7 +79,7 @@ emit_block_source() {
 
   if [[ ${variant} != 'header' ]]; then
     cat "${source_file}"
-    return 0
+    return
   fi
 
   while IFS= read -r line || [[ -n ${line} ]]; do
@@ -110,7 +94,7 @@ emit_block_source() {
     if (( strip == 1 )); then
       continue
     fi
-    printf "%s\n" "${line}"
+    printf "%s\n" "${line}" || return
   done < "${source_file}"
 }
 
@@ -130,15 +114,18 @@ process_marked_blocks() {
   local chosen_variant=''
   local source_file=''
 
-  tmp_out="$(mktemp "${tmp_dir}/marked-out.XXXXXX")"
-  : > "${tmp_out}"
+  tmp_out="$(mktemp "${tmp_dir}/marked-out.XXXXXX")" || return 5
 
+  # Handle file and block errors explicitly so the caller can continue with other targets.
+  # shellcheck disable=SC2310
   while IFS= read -r line || [[ -n ${line} ]]; do
     if (( in_block == 0 )); then
       if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|\ ) ]]; then
         in_block=1
         block_count=$((block_count + 1))
-        marker_variant="$(extract_variant_from_marker "${line}")"
+        if [[ ${line} =~ variant=(full|header) ]]; then
+          marker_variant="${BASH_REMATCH[1]}"
+        fi
         continue
       fi
 
@@ -147,7 +134,7 @@ process_marked_blocks() {
         return 1
       fi
 
-      printf "%s\n" "${line}" >> "${tmp_out}"
+      printf "%s\n" "${line}" >> "${tmp_out}" || return 5
       continue
     fi
 
@@ -166,7 +153,10 @@ process_marked_blocks() {
           ;;
       esac
 
-      build_block "${chosen_variant}" "${source_name}" "${source_version}" "${source_file}" >> "${tmp_out}"
+      if ! build_block "${chosen_variant}" "${source_name}" "${source_version}" "${source_file}" >> "${tmp_out}"; then
+        error "Cannot build OBB block #${block_count} for ${target}"
+        return 5
+      fi
       in_block=0
       marker_variant=''
       continue
@@ -210,15 +200,17 @@ build_block() {
   local source_name="$2"
   local source_version="$3"
   local source_file="$4"
+  local last_char=''
 
-  {
-    printf "# >>> OBB:BEGIN variant=%s source=%s version=%s\n" "${variant}" "${source_name}" "${source_version}"
-    emit_block_source "${variant}" "${source_file}"
-    if [[ -n $(tail -c1 "${source_file}" || true) ]]; then
-      printf "\n"
-    fi
-    printf "# <<< OBB:END\n"
-  }
+  printf "# >>> OBB:BEGIN variant=%s source=%s version=%s\n" "${variant}" "${source_name}" "${source_version}" || return
+  # emit_block_source returns write failures explicitly.
+  # shellcheck disable=SC2310
+  emit_block_source "${variant}" "${source_file}" || return
+  last_char="$(tail -c1 "${source_file}")" || return
+  if [[ -n ${last_char} ]]; then
+    printf "\n" || return
+  fi
+  printf "# <<< OBB:END\n"
 }
 
 cleanup() {
@@ -295,9 +287,9 @@ main() {
 
   require_command chmod
   require_command cmp
-  require_command grep
   require_command mktemp
   require_command mv
+  require_command sed
   require_command tail
 
   tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name}.XXXXXX")"
@@ -307,7 +299,10 @@ main() {
     require_command curl
     require_command sha256sum
 
-    tag="$(normalize_tag "${requested_version}")"
+    tag="${requested_version}"
+    if [[ ${tag} != v* ]]; then
+      tag="v${tag}"
+    fi
     base_url="${OBB_RELEASE_BASE_URL:-${__release_base_default}}"
     source_name='github'
     source_version="${tag}"
@@ -345,6 +340,8 @@ main() {
     fi
 
     rc=0
+    # Inspect the per-file outcome before continuing with the next target.
+    # shellcheck disable=SC2310
     process_marked_blocks "${target}" "${requested_variant}" "${source_name}" "${source_version}" "${source_full_file}" "${source_header_file}" || rc=$?
     if (( rc == 0 )); then
       ok "UPDATED ${target} (mode=marked, source=${source_name}, version=${source_version})"
@@ -431,9 +428,11 @@ readonly __c_ok="${__c_green}"
 # Outputs: Help message defined in the script code, prefixed with '#/'
 ################################################################################
 function usage() {
+  local help_text=''
   # __my_path is assigned in script that includes this library
   # shellcheck disable=SC2154
-  printf "%b\n" "$(grep '^#/' "${__my_path}" | cut -c4-)" 1>&2
+  help_text="$(sed -n 's|^#/.\{0,1\}||p' "${__my_path}")" || return
+  printf "%b\n" "${help_text}" >&2
 }
 
 ################################################################################
@@ -472,8 +471,14 @@ function __read_stdin_lines() {
 # Outputs: timestamp and message
 ################################################################################
 function print() {
+  local timestamp=''
+  # A nonzero status selects the direct-message path.
+  # shellcheck disable=SC2310
   __read_stdin_lines print "$@" && return
-  printf '%s %b\n' "$(now)" "$*"
+  # now returns the status of its single printf command.
+  # shellcheck disable=SC2310,SC2311
+  timestamp="$(now)" || return
+  printf '%s %b\n' "${timestamp}" "$*"
 }
 
 ################################################################################
@@ -485,6 +490,7 @@ function print() {
 # Outputs: message
 ################################################################################
 function error() {
+  # shellcheck disable=SC2310
   __read_stdin_lines error "$@" && return
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_error}ERROR: $*${__c_rst}" 1>&2; else print "ERROR: $*" 1>&2; fi
 }
@@ -498,6 +504,7 @@ function error() {
 # Outputs: message
 ################################################################################
 function warning() {
+  # shellcheck disable=SC2310
   __read_stdin_lines warning "$@" && return
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_warning}WARN: $*${__c_rst}" 1>&2; else print "WARN: $*" 1>&2; fi
 }
@@ -511,6 +518,7 @@ function warning() {
 # Outputs: message
 ################################################################################
 function ok() {
+  # shellcheck disable=SC2310
   __read_stdin_lines ok "$@" && return
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_ok}OK: $*${__c_rst}"; else print "OK: $*"; fi
 }
@@ -524,6 +532,7 @@ function ok() {
 # Outputs: header
 ################################################################################
 function header() {
+  # shellcheck disable=SC2310
   __read_stdin_lines header "$@" && return
   print "##########"; print "# $*"; print "##########"
 }
@@ -665,14 +674,17 @@ function is_interactive() {
 }
 
 # Minimum supported Bash version for Octivi Bash Boilerplate is Bash 4.4
+# shellcheck disable=SC2310
 require_bash_version 4 4 || { echo "At least Bash 4.4 is required"; is_sourced && return 2 || exit 2; }
 
 # Disable colors if script is piped
+# shellcheck disable=SC2310
 if is_piped; then
   NO_COLOR=1
 fi
 
 # Run main only when executed directly; do nothing when sourced.
+# shellcheck disable=SC2310
 if ! is_sourced; then
   main "$@"
 fi

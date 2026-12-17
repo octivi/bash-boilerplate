@@ -125,10 +125,9 @@ run_and_capture() {
 }
 
 make_tmp_dir() {
-  local dir=''
-  dir="$(mktemp -d)"
-  TMP_DIRS+=("${dir}")
-  printf "%s\n" "${dir}"
+  local -n tmp_path="$1"
+  tmp_path="$(mktemp -d)" || fail "Cannot create a temporary directory"
+  TMP_DIRS+=("${tmp_path}")
 }
 
 run_test() {
@@ -150,8 +149,7 @@ read_template_line() {
 test_header_directory_resolution() {
   local tmp=''
   local script_path=''
-  tmp="$(mktemp -d)"
-  TMP_DIRS+=("${tmp}")
+  make_tmp_dir tmp
   mkdir -p "${tmp}/work/-scripts with spaces" "${tmp}/search/-scripts with spaces"
   cp "${OBB_HEADER_TEMPLATE}" "${tmp}/work/-scripts with spaces/probe"
   cat <<'EOF' >> "${tmp}/work/-scripts with spaces/probe"
@@ -174,8 +172,7 @@ EOF
 
 test_header_dirname_failure_propagates() {
   local tmp=''
-  tmp="$(mktemp -d)"
-  TMP_DIRS+=("${tmp}")
+  make_tmp_dir tmp
   mkdir -p "${tmp}/bin"
   cp "${OBB_HEADER_TEMPLATE}" "${tmp}/probe"
   cat <<'EOF' >> "${tmp}/probe"
@@ -204,9 +201,9 @@ test_updates_single_header_block() {
   local tmp=''
   local file=''
   local header_signature=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/single-header.sh"
-  header_signature="$(read_template_line "${OBB_HEADER_TEMPLATE}" '^# Octivi Bash Boilerplate \(OBB\) Header$')"
+  header_signature="$(set -e; read_template_line "${OBB_HEADER_TEMPLATE}" '^# Octivi Bash Boilerplate \(OBB\) Header$')"
 
   cat <<'EOF' > "${file}"
 #!/usr/bin/env bash
@@ -227,9 +224,9 @@ test_updates_multiple_blocks_with_mixed_variants() {
   local tmp=''
   local file=''
   local full_signature=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/mixed-variants.sh"
-  full_signature="$(read_template_line "${OBB_FULL_TEMPLATE}" '^if ! is_sourced; then$')"
+  full_signature="$(set -e; read_template_line "${OBB_FULL_TEMPLATE}" '^if ! is_sourced; then$')"
 
   cat <<'EOF' > "${file}"
 line-a
@@ -253,7 +250,7 @@ EOF
 test_cli_variant_overrides_marker_variant() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/override-variant.sh"
 
   cat <<'EOF' > "${file}"
@@ -271,7 +268,7 @@ EOF
 test_missing_variant_without_override_fails() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/missing-variant.sh"
 
   cat <<'EOF' > "${file}"
@@ -288,7 +285,7 @@ EOF
 test_file_without_markers_is_skipped() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/no-markers.sh"
 
   cat <<'EOF' > "${file}"
@@ -305,7 +302,7 @@ EOF
 test_orphan_end_marker_fails() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/orphan-end.sh"
 
   cat <<'EOF' > "${file}"
@@ -320,7 +317,7 @@ EOF
 test_missing_end_marker_fails() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/missing-end.sh"
 
   cat <<'EOF' > "${file}"
@@ -336,7 +333,7 @@ EOF
 test_nested_begin_marker_fails() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/nested-begin.sh"
 
   cat <<'EOF' > "${file}"
@@ -356,7 +353,7 @@ test_release_assets_from_local_file_url() {
   local release_root=''
   local release_tag='v9.9.9'
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   release_root="${tmp}/release"
   mkdir -p "${release_root}/${release_tag}"
 
@@ -383,7 +380,7 @@ EOF
 test_unreadable_target_file_fails() {
   local tmp=''
   local file=''
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   file="${tmp}/unreadable.sh"
 
   # Root may bypass DAC file permissions, so this check would not be reliable.

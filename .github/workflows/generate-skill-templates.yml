@@ -7,7 +7,7 @@
 # Details at https://octivi.com/devops
 name: Generate Skill Templates
 
-on:
+'on':
   push:
     branches:
       - "**"

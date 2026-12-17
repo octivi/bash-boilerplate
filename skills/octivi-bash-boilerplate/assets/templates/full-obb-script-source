@@ -86,7 +86,7 @@ parse_args() {
       :)
         die 2 "Option -${OPTARG} requires an argument."
         ;;
-      \?)
+      *)
         die 2 "Unknown option: -${OPTARG}"
         ;;
     esac

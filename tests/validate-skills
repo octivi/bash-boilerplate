@@ -71,10 +71,9 @@ run_and_capture() {
 }
 
 make_tmp_dir() {
-  local dir=''
-  dir="$(mktemp -d)"
-  TMP_DIRS+=("${dir}")
-  printf '%s\n' "${dir}"
+  local -n tmp_path="$1"
+  tmp_path="$(mktemp -d)" || fail "Cannot create a temporary directory"
+  TMP_DIRS+=("${tmp_path}")
 }
 
 assert_equal() {
@@ -175,7 +174,7 @@ test_generated_assets_are_up_to_date() {
   local tmp=''
   local snapshot=''
 
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   snapshot="${tmp}/snapshot"
   mkdir -p "${snapshot}"
 
@@ -202,7 +201,7 @@ test_templates_are_ready_and_runnable() {
   assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=header source=local version=local"
   assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=full source=local version=local"
 
-  tmp="$(make_tmp_dir)"
+  make_tmp_dir tmp
   header="${tmp}/header.sh"
   full_source="${tmp}/full-source.sh"
   full_embedded="${tmp}/full-embedded.sh"
@@ -237,7 +236,10 @@ test_templates_are_ready_and_runnable() {
 
 test_no_vendored_runtime_assets() {
   local runtime_dir="${SKILL_ROOT}/assets/runtime"
-  if [[ -d "${runtime_dir}" ]] && grep -q . < <(find "${runtime_dir}" -mindepth 1 -print -quit); then
+  local runtime_asset=''
+  [[ -d "${runtime_dir}" ]] || return 0
+  runtime_asset="$(find "${runtime_dir}" -mindepth 1 -print -quit)" || fail "Cannot inspect ${runtime_dir}"
+  if [[ -n ${runtime_asset} ]]; then
     fail "Found vendored runtime assets in ${runtime_dir}"
   fi
 }
@@ -253,10 +255,13 @@ test_no_hardcoded_system_paths_in_skill_guidance() {
 
 test_marker_sanity_across_skill_sources() {
   local file=''
+  local files=''
+  files="$(grep -R -l -E "OBB:BEGIN|OBB:END" "${SKILL_ROOT}" "${ROOT_OBB_UPDATE}" "${ROOT_OBB}" "${ROOT_OBB_HEADER}" | sort)" \
+    || fail "Cannot list sources with OBB markers"
   while IFS= read -r file; do
     assert_file_not_contains "${file}" "# <<< OBB:BEGIN"
     assert_markers_balanced "${file}"
-  done < <(grep -R -l -E "OBB:BEGIN|OBB:END" "${SKILL_ROOT}" "${ROOT_OBB_UPDATE}" "${ROOT_OBB}" "${ROOT_OBB_HEADER}" | sort)
+  done <<< "${files}"
 }
 
 main() {

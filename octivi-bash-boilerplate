@@ -55,9 +55,11 @@ readonly __c_ok="${__c_green}"
 # Outputs: Help message defined in the script code, prefixed with '#/'
 ################################################################################
 function usage() {
+  local help_text=''
   # __my_path is assigned in script that includes this library
   # shellcheck disable=SC2154
-  printf "%b\n" "$(grep '^#/' "${__my_path}" | cut -c4-)" 1>&2
+  help_text="$(sed -n 's|^#/.\{0,1\}||p' "${__my_path}")" || return
+  printf "%b\n" "${help_text}" >&2
 }
 
 ################################################################################
@@ -96,8 +98,14 @@ function __read_stdin_lines() {
 # Outputs: timestamp and message
 ################################################################################
 function print() {
+  local timestamp=''
+  # A nonzero status selects the direct-message path.
+  # shellcheck disable=SC2310
   __read_stdin_lines print "$@" && return
-  printf '%s %b\n' "$(now)" "$*"
+  # now returns the status of its single printf command.
+  # shellcheck disable=SC2310,SC2311
+  timestamp="$(now)" || return
+  printf '%s %b\n' "${timestamp}" "$*"
 }
 
 ################################################################################
@@ -109,6 +117,7 @@ function print() {
 # Outputs: message
 ################################################################################
 function error() {
+  # shellcheck disable=SC2310
   __read_stdin_lines error "$@" && return
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_error}ERROR: $*${__c_rst}" 1>&2; else print "ERROR: $*" 1>&2; fi
 }
@@ -122,6 +131,7 @@ function error() {
 # Outputs: message
 ################################################################################
 function warning() {
+  # shellcheck disable=SC2310
   __read_stdin_lines warning "$@" && return
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_warning}WARN: $*${__c_rst}" 1>&2; else print "WARN: $*" 1>&2; fi
 }
@@ -135,6 +145,7 @@ function warning() {
 # Outputs: message
 ################################################################################
 function ok() {
+  # shellcheck disable=SC2310
   __read_stdin_lines ok "$@" && return
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_ok}OK: $*${__c_rst}"; else print "OK: $*"; fi
 }
@@ -148,6 +159,7 @@ function ok() {
 # Outputs: header
 ################################################################################
 function header() {
+  # shellcheck disable=SC2310
   __read_stdin_lines header "$@" && return
   print "##########"; print "# $*"; print "##########"
 }
@@ -289,14 +301,17 @@ function is_interactive() {
 }
 
 # Minimum supported Bash version for Octivi Bash Boilerplate is Bash 4.4
+# shellcheck disable=SC2310
 require_bash_version 4 4 || { echo "At least Bash 4.4 is required"; is_sourced && return 2 || exit 2; }
 
 # Disable colors if script is piped
+# shellcheck disable=SC2310
 if is_piped; then
   NO_COLOR=1
 fi
 
 # Run main only when executed directly; do nothing when sourced.
+# shellcheck disable=SC2310
 if ! is_sourced; then
   main "$@"
 fi

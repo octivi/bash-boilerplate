@@ -58,7 +58,7 @@ parse_args() {
         error "Option -${OPTARG} requires an argument."
         exit 2
         ;;
-      \?)
+      *)
         error "Unknown option: -${OPTARG}"
         exit 2
         ;;
