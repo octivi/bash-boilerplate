@@ -12,7 +12,7 @@
 #/ Concurrent changes detected before replacement cause the target to fail.
 #/
 #/ Options:
-#/   -u, --use VERSION         Use release assets from X.Y.Z or vX.Y.Z (e.g. v1.1.1)
+#/   -u, --use VERSION         Use release assets from X.Y.Z or vX.Y.Z (e.g. v1.3.0)
 #/                             Custom OBB_RELEASE_BASE_URL or OBB_REPO also accepts
 #/                             -prerelease and +build suffixes
 #/   --variant full|header

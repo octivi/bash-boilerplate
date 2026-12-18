@@ -20,26 +20,39 @@ it helps you ship maintainable CLI utilities faster and with fewer surprises.
 Octivi Bash Boilerplate (OBB) Header is a minimalistic version of the Bash boilerplate for use in
 scripts. Copy and paste this code at the beginning of your Bash script files.
 
+This documentation describes the code in the current checkout. Downloads pinned to a release use
+that release's code. See [release compatibility](#release-compatibility) for differences in
+earlier versions.
+
 ## Key features
 
 - Enforces
   [Unofficial Bash "Strict Mode"](http://redsymbol.net/articles/unofficial-bash-strict-mode/) to
   reduce hard-to-track runtime errors
-- Enables verbose diagnostics through the `DEBUG` environment variable
 - Honors the `NO_COLOR` ([disabling colors](https://no-color.org/)) and `FORCE_COLOR` environment
   variables and supports ANSI colors out of the box
 - Exposes logging helpers for uniform, readable output
-- Generates `-h` help text from inline comments, so documentation stays close to the code
-- Handles option parsing through
+- Provides `usage` in the full library to display help from inline `#/` comments on stderr
+- Provides templates that parse short options through
   [POSIX getopts](https://stackoverflow.com/questions/192249/how-do-i-parse-command-line-arguments-in-bash/14203146#14203146)
-  for predictable CLI behavior
+  for predictable CLI behavior. The script decides which options to accept and when to call
+  `usage`.
 
 ## Requirements
 
-- Bash 4.4 or newer
+- **Header and full library:** Bash 4.4 or newer. The header uses `basename` and `dirname` when
+  running a script file. The full library also uses `sed` when extracting help from a file.
 - Spinner animation requires a controlling terminal and support for opening a process substitution
   pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
   per spinner.
+- **Updater:** Bash 4.4 or newer, GNU coreutils (`basename`, `dirname`, `cat`, `cp`, `mktemp`,
+  `mv`, `rm`, `stat`), `awk`, `grep`, `sed` and `cmp` (from diffutils). In particular, it uses GNU
+  `cp --attributes-only --preserve=mode,ownership,xattr`, `stat -c` and `mv -T`.
+- **Installer:** Bash 4.4 or newer, `awk` and GNU coreutils (`basename`, `dirname`, `install`,
+  `ln`, `mkdir`, `mktemp`, `mv`, `rm`, `sha256sum`), including `ln -T` and `mv -T`. Installation
+  also requires permission to write to `/usr/local/share`, using `sudo` when run as a non-root user.
+- **Downloading releases:** `curl` with support for the download URL scheme (HTTPS for GitHub)
+  and `sha256sum` for checksum verification. The updater only needs these when using `-u/--use`.
 
 ## Install
 
@@ -159,6 +172,8 @@ with `source` or `.` skips that call.
 ```bash
 #!/usr/bin/env bash
 #/ Usage: your-script [OPTIONS]
+#/ Options:
+#/   -h, --help  Show this help
 #/ Example:
 #/   your-script --help
 
@@ -166,11 +181,15 @@ with `source` or `.` skips that call.
 # <<< OBB:END
 
 main() {
-  if [[ ${1:-} == --help ]]; then
-    usage 'Usage: bash -s -- [--help]'
+  if (( $# == 0 )); then
+    print "Hello from full mode"
     return
   fi
-  print "Hello from full mode"
+  (( $# == 1 )) || die 2 "Expected at most one option"
+  case "$1" in
+    -h|--help) usage 'Usage: bash -s -- [-h|--help]' ;;
+    *) die 2 "Unknown option: $1" ;;
+  esac
 }
 
 # >>> OBB:BEGIN variant=full
@@ -188,16 +207,6 @@ Run `cat ./your-script | bash -s -- --help` to try the example through a pipe.
 the optional fallback text to stderr. If no fallback was supplied, it reports that help is
 unavailable and returns 1.
 
-`print`, `error`, `warning`, `ok`, `header` and the message passed to `die` join multiple
-arguments with a single space, regardless of the caller's `IFS`. Each argument is printed
-literally, including backslashes and percent signs. Actual newlines inside an argument are
-preserved. The logging functions also print piped input literally, one message per input line.
-
-This changes previous behavior where backslash escapes were interpreted and argument separation
-could depend on `IFS`. To produce a newline intentionally, pass an actual newline, for example
-`print $'first\nsecond'`, or format the message with `printf` first. The ANSI colors used by
-`error`, `warning` and `ok` continue to work with `NO_COLOR` and `FORCE_COLOR`.
-
 To pin the inserted block to a specific release:
 
 ```bash
@@ -205,9 +214,26 @@ release_tag=v1.3.0
 /usr/local/share/octivi-bash-boilerplate-update -u "${release_tag}" ./your-script
 ```
 
+### Full variant with an external library
+
+Use the `full-obb-script-source` template when you can rely on a separately installed OBB
+library. Copy it to your project, then point `OBB_PATH` to the library file. For an installation
+under `/usr/local/share`, run:
+
+```bash
+OBB_PATH=/usr/local/share/octivi-bash-boilerplate bash ./your-script -o ./output.txt
+```
+
+The template sources the library and calls `main` explicitly. When `OBB_PATH` is unset or empty,
+it looks for `octivi-bash-boilerplate` in `PATH`. If the selected file is unreadable, it also tries
+a library file next to the script. The template's header provides strict mode in either case.
+
 ## Update inlined OBB blocks
 
 Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted (not sourced).
+By default the updater reads `octivi-bash-boilerplate` and `octivi-bash-boilerplate-header` from
+the directory containing the updater itself. Invoke it by its full path when that directory is
+outside `PATH`, as in the following examples.
 
 ```bash
 /usr/local/share/octivi-bash-boilerplate-update ./script-a ./script-b
@@ -262,6 +288,24 @@ The updater writes explicit markers around embedded blocks:
 # <<< OBB:END
 ```
 
+## Release compatibility
+
+Support for executing scripts from stdin and `bash -c`, fallback text in `usage`, literal logging
+and the `stop_spin` helper were introduced in the development code after v1.3.0. Releases v1.1.0
+through v1.3.0 require a script file when using the header, and their full library extracts help
+from that file. Use `bash ./your-script -h` with those releases. Their spinner is stopped by
+killing and waiting for its process.
+
+In the current code, `print`, `error`, `warning`, `ok`, `header` and the message passed to `die`
+join multiple arguments with a single space, regardless of the caller's `IFS`. Each argument is
+printed literally, including backslashes and percent signs. Actual newlines inside an argument are
+preserved. The logging functions also print piped input literally, one message per input line.
+
+This changes previous behavior where backslash escapes were interpreted and argument separation
+could depend on `IFS`. To produce a newline intentionally, pass an actual newline, for example
+`print $'first\nsecond'`, or format the message with `printf` first. The ANSI colors used by
+`error`, `warning` and `ok` continue to work with `NO_COLOR` and `FORCE_COLOR`.
+
 ## Projects that use Octivi Bash Boilerplate
 
 - [BorgBackup Wrapper](https://github.com/octivi/borg-backup-wrapper) - a wrapper around the
@@ -270,10 +314,20 @@ The updater writes explicit markers around embedded blocks:
 
 ## How to test on a specific Bash version
 
-The easiest way is to use Docker, for example to test Bash 3.2:
+Use Docker to smoke-test the full library on the minimum supported version, Bash 4.4:
 
 ```bash
-docker run -it --rm -v "$PWD":/work -w /work bash:3.2 bash
+docker run --rm -v "$PWD":/work:ro -w /work bash:4.4 \
+  bash -ec 'source ./octivi-bash-boilerplate; print "Hello from Bash $BASH_VERSION"'
+```
+
+To exercise the full test suite, run `./tests/run` with Bash 4.4 first in `PATH` in an environment
+that provides the required GNU utilities and test tools. Bash 3.2 is below the supported minimum.
+The following command tests that the full library rejects it with a nonzero exit status:
+
+```bash
+docker run --rm -v "$PWD":/work:ro -w /work bash:3.2 \
+  bash -ec 'source ./octivi-bash-boilerplate'
 ```
 
 ## Other resources
