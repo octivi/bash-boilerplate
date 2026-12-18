@@ -393,6 +393,64 @@ test_logging_literal_arguments() (
   done
 )
 
+test_spinner() {
+  local tmp='' mode
+  make_tmp_dir tmp
+  cat > "${tmp}/probe" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+source "${SPIN_TEST_LIBRARY}"
+
+case "$1" in
+  detached) exec setsid --wait bash "$0" no-tty ;;
+  redirected) exec > "${SPIN_TEST_DIR}/redirected" ;;
+  failure) printf() { return 73; } ;;
+  *) ;;
+esac
+
+spin line &
+spin_pid=$!
+if [[ $1 == tty ]]; then
+  sleep 0.3
+  kill -0 "${spin_pid}"
+else
+  # Let the spinner finish before stopping it, reproducing the kill race.
+  while kill -0 "${spin_pid}" 2>/dev/null; do sleep 0.01; done
+fi
+
+if [[ $1 == failure ]]; then
+  status=0
+  stop_spin "${spin_pid}" || status=$?
+  [[ ${status} == 73 ]]
+else
+  stop_spin "${spin_pid}"
+fi
+if kill -0 "${spin_pid}" 2>/dev/null; then exit 1; fi
+echo continued >&2
+EOF
+
+  printf 'continued\n' > "${tmp}/expected.stderr"
+  SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" timeout 10 setsid --wait bash "${tmp}/probe" no-tty \
+    </dev/null >"${tmp}/stdout" 2>"${tmp}/stderr" || fail "Spinner without terminal"
+  [[ ! -s "${tmp}/stdout" ]] || fail "Spinner wrote without a terminal"
+  cmp -s "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr without terminal"
+
+  for mode in tty redirected detached failure; do
+    # Expand the variables inside the shell started by script.
+    # shellcheck disable=SC2016
+    SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" SPIN_TEST_MODE="${mode}" SHELL=/bin/bash timeout 10 script --quiet --return \
+      --command 'exec bash "$SPIN_TEST_DIR/probe" "$SPIN_TEST_MODE" 2>"$SPIN_TEST_DIR/stderr"' \
+      /dev/null </dev/null >"${tmp}/stdout" || fail "Spinner in pseudoterminal: ${mode}"
+    cmp -s "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr: ${mode}"
+    if [[ ${mode} == tty ]]; then
+      assert_file_contains "${tmp}/stdout" $'\b-'
+    else
+      [[ ! -s "${tmp}/stdout" ]] || fail "Unexpected spinner output: ${mode}"
+    fi
+  done
+  [[ ! -s "${tmp}/redirected" ]] || fail "Spinner wrote to redirected stdout"
+}
+
 test_header_dirname_failure_propagates() {
   local tmp=''
   make_tmp_dir tmp
@@ -1330,6 +1388,7 @@ main() {
   run_test "full_entrypoint" test_full_entrypoint
   run_test "logging_pipelines" test_logging_pipelines
   run_test "logging_literal_arguments" test_logging_literal_arguments
+  run_test "spinner" test_spinner
   run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
   run_test "help_shows_variant_values" test_help_shows_variant_values
   run_test "updates_single_header_block" test_updates_single_header_block
