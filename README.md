@@ -231,6 +231,14 @@ refer to the original inode. Content outside the marked blocks is preserved byte
 including a missing final newline. The destination directory must permit creating and renaming
 files.
 
+Each result is built from a private copy of the input. Before replacing the target, the updater
+checks its identity, metadata and contents against the original. If it detects an intervening
+edit or replacement, it reports a conflict, counts that target as failed and continues with the
+remaining targets. A writer can still modify the target in the short interval between the final
+check and the atomic rename. When coordinating concurrent writers, use a shared external lock
+(for example, with `flock` on a separate lock file) held by every participant throughout its
+read-and-write operation.
+
 The updater writes explicit markers around embedded blocks:
 
 ```bash

@@ -673,6 +673,82 @@ EOF
   done
 }
 
+test_update_target_conflict() {
+  local tmp='' mode='' status=0 original_inode='' actual='' real_cmp=''
+  make_tmp_dir tmp
+  mkdir -- "${tmp}/bin" "${tmp}/targets" "${tmp}/staging"
+  local target="${tmp}/targets/conflict.sh"
+  local next="${tmp}/targets/next.sh"
+  printf '%s\n' prefix '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' suffix > "${tmp}/original"
+  cp -- "${tmp}/original" "${tmp}/expected"
+  "${UPDATE_OBB}" "${tmp}/expected" > /dev/null
+
+  # Intervene once after the output comparison, or during the final input comparison.
+  cat <<'EOF' > "${tmp}/bin/cmp"
+#!/usr/bin/env bash
+set -euo pipefail
+status=0
+"${REAL_CMP}" "$@" || status=$?
+if [[ ! -e ${CONFLICT_LOG} ]]; then
+  if [[ ${CONFLICT_MODE} == late-edit ]]; then
+    [[ ${@: -2:1} == "${CONFLICT_TARGET}" && ${@: -1} != */.obb-update.* ]] || exit "${status}"
+  else
+    [[ ${@: -1} == */.obb-update.* ]] || exit "${status}"
+  fi
+  case "${CONFLICT_MODE}" in
+    edit|late-edit) printf 'USER CHANGE\n' >> "${CONFLICT_TARGET}" ;;
+    replacement)
+      # Identical bytes, different inode.
+      cp -p -- "${CONFLICT_TARGET}" "${CONFLICT_TARGET}.new"
+      mv -fT -- "${CONFLICT_TARGET}.new" "${CONFLICT_TARGET}"
+      ;;
+    *) exit 99 ;;
+  esac
+  printf 'conflict injected\n' > "${CONFLICT_LOG}"
+fi
+exit "${status}"
+EOF
+  chmod +x "${tmp}/bin/cmp"
+  real_cmp="$(command -v cmp)"
+
+  for mode in edit replacement late-edit; do
+    cp -- "${tmp}/original" "${target}"
+    cp -- "${tmp}/original" "${next}"
+    chmod 751 "${target}"
+    original_inode="$(stat -c '%d:%i' -- "${target}")"
+    cp -- "${tmp}/original" "${tmp}/user-content"
+    if [[ ${mode} != replacement ]]; then
+      printf 'USER CHANGE\n' >> "${tmp}/user-content"
+    fi
+
+    status=0
+    PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" REAL_CMP="${real_cmp}" \
+      CONFLICT_MODE="${mode}" CONFLICT_TARGET="${target}" CONFLICT_LOG="${tmp}/conflict.log" \
+      "${UPDATE_OBB}" "${target}" "${next}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+    assert_file_contains "${tmp}/conflict.log" 'conflict injected'
+    rm -- "${tmp}/conflict.log"
+    assert_equal "${status}" 1
+    assert_file_contains "${tmp}/stderr" "Target changed during update: ${target}"
+    assert_file_not_contains "${tmp}/stdout" "${target}"
+    assert_file_contains "${tmp}/stdout" "UPDATED ${next}"
+    assert_file_contains "${tmp}/stdout" 'SUMMARY total=2 updated=1 skipped=0 failed=1'
+    cmp -s -- "${target}" "${tmp}/user-content" || fail "${mode} lost user content"
+    cmp -s -- "${next}" "${tmp}/expected" || fail "${mode} prevented the next update"
+    actual="$(stat -c '%a' -- "${target}")"
+    assert_equal "${actual}" 751
+    actual="$(stat -c '%d:%i' -- "${target}")"
+    if [[ ${mode} == replacement ]]; then
+      [[ ${actual} != "${original_inode}" ]] || fail 'Replacement retained original inode'
+    else
+      assert_equal "${actual}" "${original_inode}"
+    fi
+    actual="$(ls -A "${tmp}/targets")"
+    assert_equal "${actual}" $'conflict.sh\nnext.sh'
+    actual="$(ls -A "${tmp}/staging")"
+    assert_equal "${actual}" ''
+  done
+}
+
 test_updates_multiple_blocks_with_mixed_variants() {
   local tmp=''
   local file=''
@@ -1587,6 +1663,7 @@ main() {
   run_test "update_preserves_file_and_link" test_update_preserves_file_and_link
   run_test "update_write_failure_and_signal" test_update_write_failure_and_signal
   run_test "update_comparison_error" test_update_comparison_error
+  run_test "update_target_conflict" test_update_target_conflict
   run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
   run_test "cli_variant_overrides_marker_variant" test_cli_variant_overrides_marker_variant
   run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails

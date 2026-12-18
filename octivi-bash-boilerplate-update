@@ -9,6 +9,7 @@
 #/
 #/ Update inlined Octivi Bash Boilerplate blocks in one or more files.
 #/ Symbolic links are rejected. Changed files are replaced atomically.
+#/ Concurrent changes detected before replacement cause the target to fail.
 #/
 #/ Options:
 #/   -u, --use VERSION         Use release assets from X.Y.Z or vX.Y.Z (e.g. v1.1.1)
@@ -155,20 +156,58 @@ prepare_block_source() {
 
 process_marked_blocks() {
   local target="$1"
-  local requested_variant_arg="$2"
-  local source_name="$3"
-  local source_version="$4"
-  local source_full_file="$5"
-  local source_header_file="$6"
+  local input="${tmp_dir}/target.input"
+  local signature=''
 
-  local cmp_status=0
+  # The signature helper returns the stat status explicitly.
+  # shellcheck disable=SC2310,SC2311
+  if ! signature="$(target_signature "${target}")"; then
+    error "Cannot inspect file: ${target}"
+    return 5
+  fi
+  if ! cat -- "${target}" > "${input}"; then
+    error "Cannot read file: ${target}"
+    return 5
+  fi
+  # shellcheck disable=SC2310
+  check_target_signature "${target}" "${signature}" || return
+
+  # Preparation handles errors explicitly so the next target can be processed.
+  # shellcheck disable=SC2310
+  prepare_marked_output "${target}" "${input}" "${@:2}" || return
+  commit_marked_output "${target}" "${input}" "${signature}"
+}
+
+# Include identity, file type and metadata, with subsecond modification/change times.
+# Reading the target may change atime, so exclude it from the signature.
+target_signature() {
+  [[ -f $1 && ! -L $1 ]] || return 1
+  LC_ALL=C stat -c '%d:%i:%f:%u:%g:%s:%y:%z' -- "$1"
+}
+
+check_target_signature() {
+  local target="$1" expected="$2" actual=''
+  # shellcheck disable=SC2310,SC2311
+  if ! actual="$(target_signature "${target}")" || [[ ${actual} != "${expected}" ]]; then
+    error "Target changed during update: ${target}"
+    return 5
+  fi
+}
+
+prepare_marked_output() {
+  local target="$1"
+  local input="$2"
+  local requested_variant_arg="$3"
+  local source_name="$4"
+  local source_version="$5"
+  local source_full_file="$6"
+  local source_header_file="$7"
+
   local line=''
   local line_ending=''
   local line_number=0
   local outside_start=1
   local target_dir=''
-  local target_metadata=''
-  local output_metadata=''
   local in_block=0
   local block_count=0
   local marker_variant=''
@@ -178,7 +217,7 @@ process_marked_blocks() {
   local source_file=''
 
   # Handle file and block errors explicitly so the caller can continue with other targets.
-  # The target is only read here; all writes go to the separate staging file.
+  # Read markers and copy unchanged ranges from the same private input copy.
   # shellcheck disable=SC2310,SC2094
   while true; do
     line_ending=$'\n'
@@ -198,7 +237,7 @@ process_marked_blocks() {
         fi
         # Copy unchanged ranges directly, preserving all bytes including NULs.
         if (( outside_start < line_number )); then
-          if ! sed -n "${outside_start},$((line_number - 1))p" -- "${target}" >> "${tmp_out}"; then
+          if ! sed -n "${outside_start},$((line_number - 1))p" -- "${input}" >> "${tmp_out}"; then
             error "Cannot copy unchanged content from ${target}"
             return 5
           fi
@@ -263,7 +302,7 @@ process_marked_blocks() {
       return 1
     fi
 
-  done < "${target}" || {
+  done < "${input}" || {
     error "Cannot read file: ${target}"
     return 5
   }
@@ -277,34 +316,57 @@ process_marked_blocks() {
     return 4
   fi
 
-  if ! sed -n "${outside_start},\$p" -- "${target}" >> "${tmp_out}"; then
+  if ! sed -n "${outside_start},\$p" -- "${input}" >> "${tmp_out}"; then
     error "Cannot copy unchanged content from ${target}"
     return 5
   fi
+}
 
-  cmp -s -- "${target}" "${tmp_out}" || cmp_status=$?
-  case "${cmp_status}" in
-    0) return 3 ;;
-    1) ;;
+commit_marked_output() {
+  local target="$1" input="$2" signature="$3"
+  local output_status=0 input_status=0
+  local target_metadata='' output_metadata=''
+
+  cmp -s -- "${input}" "${tmp_out}" || output_status=$?
+  case "${output_status}" in
+    0|1) ;;
     *)
-      error "Cannot compare file: ${target} (cmp status ${cmp_status})"
+      error "Cannot compare file: ${target} (cmp status ${output_status})"
       return 5
       ;;
   esac
+  # shellcheck disable=SC2310
+  check_target_signature "${target}" "${signature}" || return
 
   # Preserve mode (including ACLs), ownership and extended attributes before renaming.
-  if ! cp --attributes-only --preserve=mode,ownership,xattr -- "${target}" "${tmp_out}" ||
-    ! target_metadata="$(stat -c '%a:%u:%g' -- "${target}")" ||
-    ! output_metadata="$(stat -c '%a:%u:%g' -- "${tmp_out}")" ||
-    [[ ${target_metadata} != "${output_metadata}" ]]; then
-    error "Cannot preserve file metadata from ${target}"
-    return 5
+  if (( output_status == 1 )); then
+    if ! cp --attributes-only --preserve=mode,ownership,xattr -- "${target}" "${tmp_out}" ||
+      ! target_metadata="$(stat -c '%a:%u:%g' -- "${target}")" ||
+      ! output_metadata="$(stat -c '%a:%u:%g' -- "${tmp_out}")" ||
+      [[ ${target_metadata} != "${output_metadata}" ]]; then
+      error "Cannot preserve file metadata from ${target}"
+      return 5
+    fi
   fi
 
-  if [[ -L ${target} ]]; then
-    error "Symbolic links are not supported: ${target}"
-    return 5
-  fi
+  # Check bytes, then identity and timestamps again to detect changes during cmp.
+  cmp -s -- "${target}" "${input}" || input_status=$?
+  # shellcheck disable=SC2310
+  check_target_signature "${target}" "${signature}" || return
+  case "${input_status}" in
+    0) ;;
+    1)
+      error "Target changed during update: ${target}"
+      return 5
+      ;;
+    *)
+      error "Cannot compare file: ${target} (cmp status ${input_status})"
+      return 5
+      ;;
+  esac
+  (( output_status != 0 )) || return 3
+
+  # A non-cooperating writer can still race the final check and rename.
   if ! mv -fT -- "${tmp_out}" "${target}"; then
     error "Cannot write updated content to ${target}"
     return 5
