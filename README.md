@@ -62,7 +62,8 @@ We recommend using the latest installer, even when installing an earlier OBB rel
 `OBB_VERSION` environment variable to select a specific version:
 
 ```bash
-curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION=v1.3.0 bash
+release_tag=v1.3.0
+curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION="${release_tag}" bash
 ```
 
 The installer verifies the SHA256 checksums of all three OBB files before installing them in
@@ -75,16 +76,20 @@ Install all OBB files with checksum verification:
 
 ```yaml
 - name: "Install Octivi Bash Boilerplate files"
+  vars:
+    release_tag: v1.3.0
   ansible.builtin.get_url:
     # or use releases/latest/download/... URLs if you always want the latest release
-    url: "https://github.com/octivi/bash-boilerplate/releases/download/v1.1.0/{{ item.name }}"
+    url:
+      "https://github.com/octivi/bash-boilerplate/releases/download/{{ release_tag }}/{{ item.name
+      }}"
     dest: "/usr/local/share/{{ item.name }}"
     owner: "root"
     group: "root"
     mode: "{{ item.mode }}"
     checksum:
-      "sha256:https://github.com/octivi/bash-boilerplate/releases/download/v1.1.0/{{ item.name
-      }}.sha256"
+      "sha256:https://github.com/octivi/bash-boilerplate/releases/download/{{ release_tag }}/{{
+      item.name }}.sha256"
   loop:
     - { name: "octivi-bash-boilerplate", mode: "0644" }
     - { name: "octivi-bash-boilerplate-header", mode: "0644" }
@@ -171,7 +176,8 @@ unavailable and returns 1.
 To pin the inserted block to a specific release:
 
 ```bash
-/usr/local/share/octivi-bash-boilerplate-update -u 1.1.1 ./your-script
+release_tag=v1.3.0
+/usr/local/share/octivi-bash-boilerplate-update -u "${release_tag}" ./your-script
 ```
 
 ## Update inlined OBB blocks
@@ -180,7 +186,8 @@ Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted
 
 ```bash
 /usr/local/share/octivi-bash-boilerplate-update ./script-a ./script-b
-/usr/local/share/octivi-bash-boilerplate-update -u 1.1.1 ./script-a
+release_tag=v1.3.0
+/usr/local/share/octivi-bash-boilerplate-update -u "${release_tag}" ./script-a
 /usr/local/share/octivi-bash-boilerplate-update --variant header ./script-a ./script-b
 ```
 
@@ -206,7 +213,7 @@ files.
 The updater writes explicit markers around embedded blocks:
 
 ```bash
-# >>> OBB:BEGIN variant=full source=github version=v1.1.1
+# >>> OBB:BEGIN variant=full source=github version=v1.3.0
 ...
 # <<< OBB:END
 ```
@@ -286,17 +293,20 @@ publish.
 ./scripts/release v1.4.0
 ```
 
-The script regenerates the skill templates with the tag in their OBB markers (`version=v1.4.0` in
-this example) and records those updates and any pending changelog changes in a single release
+The script first checks that the changelog starts with a unique, dated release entry matching the
+requested tag, containing release notes and defining the correct release link. Use
+`./scripts/release --check-changelog v1.4.0` to validate the entry independently. The script updates
+the release tags in the README examples, regenerates the skill templates with the tag in their OBB
+markers and records those updates together with any pending changelog changes in a single release
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
 the tag to `origin` atomically. If the push fails, resolve the Git error and rerun the same command
 to retry with the local tag.
 
-The tag push starts the [Release workflow](.github/workflows/release.yml). It validates the tag
-using the same rules as the release script, including for tags pushed manually. It runs the
+The tag push starts the [Release workflow](.github/workflows/release.yml). It runs the
 [Tests workflow](.github/workflows/tests.yml) on the tagged commit, including template validation,
-and generates the release notes after tag validation. Both jobs must succeed before it publishes
-the release. The push to `main` can trigger its own checks in parallel.
+and checks the tag and changelog using the same rules as the release script, including for tags
+pushed manually. These checks must succeed before it generates the release notes and publishes the
+release. The push to `main` can trigger its own checks in parallel.
 
 Verify that the [GitHub release](https://github.com/octivi/bash-boilerplate/releases) includes the
 changelog notes, installation instructions, the `install` installer, and these three files,
