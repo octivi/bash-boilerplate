@@ -70,6 +70,18 @@ The installer verifies the SHA256 checksums of all three OBB files before instal
 `/usr/local/share` (using `sudo` if needed). Checksums downloaded from the same source verify file
 integrity but do not authenticate the publisher.
 
+The installer prepares the complete set of files in `/usr/local/share/.obb-install` before replacing
+any installed file. Existing regular files are backed up using hard links, and each replacement is
+an atomic rename. If a replacement fails or the installer handles an interruption before completing
+the installation, it restores the previous files and removes files added during a failed first
+installation. Other installers are excluded while the transaction directory exists.
+
+A sudden termination (such as SIGKILL or power loss) can leave a partially installed set and the
+transaction directory. If restoration fails, the installer reports the affected paths and retains
+the recovery files. Inspect the remaining files in `.obb-install/backup` and restore the old set
+before removing the transaction directory and retrying. Readers can observe intermediate versions
+during the individual renames.
+
 ### Ansible
 
 Install all OBB files with checksum verification:
