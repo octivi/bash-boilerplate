@@ -123,6 +123,20 @@ run_and_capture() {
   CAPTURED_STATUS=${status}
 }
 
+assert_process_output() {
+  local tmp="$1" expected_status="$2" expected_stdout="$3" expected_stderr="$4"
+  local status=0
+  shift 4
+
+  "$@" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+  printf '%s' "${expected_stdout}" > "${tmp}/expected.stdout"
+  printf '%s' "${expected_stderr}" > "${tmp}/expected.stderr"
+
+  [[ ${status} == "${expected_status}" ]] || fail "Status ${status}, expected ${expected_status}: $*"
+  diff -u "${tmp}/expected.stdout" "${tmp}/stdout" || fail "Unexpected stdout: $*"
+  diff -u "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr: $*"
+}
+
 make_tmp_dir() {
   local -n tmp_path="$1"
   tmp_path="$(mktemp -d)" || fail "Cannot create a temporary directory"
@@ -209,10 +223,12 @@ EOF
 test_full_entrypoint() {
   local tmp=''
   local probe=''
+  local expected_main=$'main: <two words>\nmain: <>\nmain: <three>\n'
   make_tmp_dir tmp
   cat "${OBB_HEADER_TEMPLATE}" > "${tmp}/probe"
   cat <<'EOF' >> "${tmp}/probe"
 #/ Help from the script file
+#/ Second line of help
 main() {
   case ${1:-} in
     -h) usage 'Help without a file' ;;
@@ -221,32 +237,45 @@ main() {
   esac
 }
 EOF
+  cp "${tmp}/probe" "${tmp}/source-probe"
+  cat <<'EOF' >> "${tmp}/source-probe"
+source "${OBB_PATH}"
+printf 'loaded\n'
+main "$@"
+EOF
   cat "${OBB_FULL_TEMPLATE}" >> "${tmp}/probe"
 
-  run_and_capture bash -o pipefail -c 'cat "$1" | bash -s -- "two words" three' _ "${tmp}/probe"
-  assert_equal "${CAPTURED_STATUS}" "42"
-  assert_equal "${CAPTURED_OUTPUT}" $'main: <two words>\nmain: <three>'
+  assert_process_output "${tmp}" 42 "${expected_main}" '' \
+    bash "${tmp}/probe" 'two words' '' three
+  assert_process_output "${tmp}" 42 "${expected_main}" '' \
+    bash -o pipefail -c 'cat "$1" | bash -s -- "two words" "" three' _ "${tmp}/probe"
 
   probe="$(cat "${tmp}/probe")"
-  run_and_capture bash -c "${probe}" _ direct
-  assert_equal "${CAPTURED_STATUS}" "42"
-  assert_equal "${CAPTURED_OUTPUT}" 'main: <direct>'
+  assert_process_output "${tmp}" 42 "${expected_main}" '' \
+    bash -c "${probe}" _ 'two words' '' three
 
-  run_and_capture bash -c 'source "$0"; printf "loaded\n"' "${tmp}/probe"
-  assert_equal "${CAPTURED_STATUS}" "0"
-  assert_equal "${CAPTURED_OUTPUT}" "loaded"
+  # Neither spelling of source should invoke main, even with arguments.
+  assert_process_output "${tmp}" 0 $'loaded\n' '' \
+    bash -c 'source "$0" "source argument"; printf "loaded\n"' "${tmp}/probe"
+  assert_process_output "${tmp}" 0 $'loaded\n' '' \
+    bash -c '. "$0" "source argument"; printf "loaded\n"' "${tmp}/probe"
 
-  run_and_capture bash "${tmp}/probe" -h
-  assert_equal "${CAPTURED_STATUS}" "0"
-  assert_equal "${CAPTURED_OUTPUT}" "Help from the script file"
+  # With an external library the script calls main explicitly, once after sourcing.
+  cp "${OBB_FULL_TEMPLATE}" "${tmp}/library with spaces"
+  assert_process_output "${tmp}" 42 $'loaded\n'"${expected_main}" '' \
+    env OBB_PATH="${tmp}/library with spaces" bash "${tmp}/source-probe" 'two words' '' three
 
-  run_and_capture bash -s -- -h < "${tmp}/probe"
-  assert_equal "${CAPTURED_STATUS}" "0"
-  assert_equal "${CAPTURED_OUTPUT}" "Help without a file"
+  assert_process_output "${tmp}" 0 '' $'Help from the script file\nSecond line of help\n' \
+    bash "${tmp}/probe" -h
+  assert_process_output "${tmp}" 0 '' $'Help without a file\n' \
+    bash -s -- -h < "${tmp}/probe"
+  assert_process_output "${tmp}" 1 '' $'Help unavailable without a script file.\n' \
+    bash -s -- --no-fallback < "${tmp}/probe"
 
-  run_and_capture bash -s -- --no-fallback < "${tmp}/probe"
-  assert_equal "${CAPTURED_STATUS}" "1"
-  assert_equal "${CAPTURED_OUTPUT}" "Help unavailable without a script file."
+  # A nonempty path that does not exist is a read error, even with fallback help.
+  assert_process_output "${tmp}" 2 '' "sed: can't read ${tmp}/missing script: No such file or directory"$'\n' \
+    env LC_ALL=C bash -c 'source "$1"; __my_path="$2"; usage fallback' _ \
+    "${OBB_FULL_TEMPLATE}" "${tmp}/missing script"
 }
 
 test_readme_examples() {
@@ -411,24 +440,24 @@ test_logging_literal_arguments() (
     if [[ ${mode} == force_color ]]; then
       export FORCE_COLOR=1
     fi
-    for logger in print error warning ok header die_error die_success; do
+    for logger in print error warning ok header die_error die_success die_inherited; do
       stream=stdout
       other_stream=stderr
       status=0
       prefix='' reset=''
       case "${logger}" in
-        error|die_error) prefix='ERROR: ' ;;
+        error|die_error|die_inherited) prefix='ERROR: ' ;;
         warning) prefix='WARN: ' ;;
         ok) prefix='OK: ' ;;
         *) ;;
       esac
       case "${logger}" in
-        error|warning|die_error) stream=stderr; other_stream=stdout ;;
+        error|warning|die_error|die_inherited) stream=stderr; other_stream=stdout ;;
         *) ;;
       esac
       if [[ ${mode} == force_color ]]; then
         case "${logger}" in
-          error|die_error) prefix=$'\x1b[0;31m'"${prefix}"; reset=$'\x1b[0m' ;;
+          error|die_error|die_inherited) prefix=$'\x1b[0;31m'"${prefix}"; reset=$'\x1b[0m' ;;
           warning) prefix=$'\x1b[0;33m'"${prefix}"; reset=$'\x1b[0m' ;;
           ok) prefix=$'\x1b[0;32m'"${prefix}"; reset=$'\x1b[0m' ;;
           *) ;;
@@ -447,6 +476,16 @@ test_logging_literal_arguments() (
         die_success)
           (die 0 "${args[@]}") > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
           expected=0 ;;
+        die_inherited)
+          # Disable errexit so a returning die cannot masquerade as an exit.
+          set +e
+          (
+            (exit 73) || die "${args[@]}"
+            printf 'UNREACHABLE\n'
+          ) > "${tmp}/stdout" 2> "${tmp}/stderr"
+          status=$?
+          set -e
+          expected=73 ;;
         *)
           "${logger}" "${args[@]}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
           expected=0 ;;
