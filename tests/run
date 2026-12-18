@@ -918,6 +918,9 @@ test_invalid_release_changelogs() {
     git add CHANGELOG.md
     for invalid_case in missing-entry duplicate-entry duplicate-alternate-heading wrong-first-entry \
       missing-date malformed-date invalid-calendar-date empty-notes only-heading-and-reference \
+      duplicate-tab-heading duplicate-indented-heading wrong-first-heading-format \
+      only-comment only-multiline-comment category-and-comment multiple-comments \
+      empty-list-markers empty-list-marker-with-comment notes-in-next-section \
       missing-reference wrong-reference duplicate-reference missing-file; do
       notes="${entry}"
       links="${reference}"
@@ -931,6 +934,16 @@ test_invalid_release_changelogs() {
         invalid-calendar-date) notes="${entry/2026-12-18/2026-02-30}" ;;
         empty-notes) notes=$'## [1.2.3] - 2026-12-18\n\n  \n\n'"${previous}" ;;
         only-heading-and-reference) notes=$'## [1.2.3] - 2026-12-18\n\n### Fixed\n' ;;
+        duplicate-tab-heading) notes+=$'\n'"${entry/\#\# /$'##\t'}" ;;
+        duplicate-indented-heading) notes+=$'\n'"${entry/\#\# /  ##  }" ;;
+        wrong-first-heading-format) notes="${entry/\#\# /$'##\t'}" ;;
+        only-comment) notes=$'## [1.2.3] - 2026-12-18\n\n<!-- TODO -->\n' ;;
+        only-multiline-comment) notes=$'## [1.2.3] - 2026-12-18\n\n<!-- TODO\n- Fix a bug.\n-->\n' ;;
+        category-and-comment) notes=$'## [1.2.3] - 2026-12-18\n\n### Fixed\n\n<!-- TODO -->\n' ;;
+        multiple-comments) notes=$'## [1.2.3] - 2026-12-18\n\n<!-- TODO --> <!-- More notes -->\n' ;;
+        empty-list-markers) notes=$'## [1.2.3] - 2026-12-18\n\n-\n+\n*\n1.\n2)\n' ;;
+        empty-list-marker-with-comment) notes=$'## [1.2.3] - 2026-12-18\n\n- <!-- TODO -->\n' ;;
+        notes-in-next-section) notes=$'## [1.2.3] - 2026-12-18\n\n'"${previous/\#\# /$'##\t'}" ;;
         missing-reference) links='' ;;
         wrong-reference) links="${reference/%v1.2.3/v1.2.2}" ;;
         duplicate-reference) links+=$'\n'"${reference}" ;;
@@ -942,7 +955,7 @@ test_invalid_release_changelogs() {
         rm -- CHANGELOG.md
       fi
       before=$(set -e; release_repository_state)
-      for option in release check; do
+      for option in check release; do
         args=(v1.2.3)
         if [[ ${option} == check ]]; then
           args=(--check-changelog v1.2.3)
@@ -962,7 +975,7 @@ test_invalid_release_changelogs() {
 
 test_valid_release_changelog() {
   local tmp='' mode='' commit='' before='' actual='' tag_object='' readme_expected='' original_head='' status=''
-  local entry=$'# Changelog\n\n## [1.2.3] - 2026-12-18\n\n- Fix a bug.\n\n## [1.2.2] - 2026-12-17\n\n- Previous release.\n\n[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3\n[1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2\n'
+  local entry=$'# Changelog\n\n## [1.2.3] - 2026-12-18\n\n### Fixed\n\n<!-- Internal note\n## [1.2.3]\n-->\n- <!-- Issue context -->Fix a bug.<!-- More context -->\n\n## [1.2.2] - 2026-12-17\n\n- Previous release.\n\n[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3\n[1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2\n'
   make_tmp_dir tmp
   for mode in unstaged staged committed partially-staged pending-readme retry-commit retry-tag retry-push; do
     (
