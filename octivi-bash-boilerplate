@@ -50,14 +50,20 @@ readonly __c_ok="${__c_green}"
 ################################################################################
 # Print help message
 #
-# Usage: usage
+# Usage: usage [fallback_help]
 #
-# Outputs: Help message defined in the script code, prefixed with '#/'
+# Outputs: '#/' comments from the script or fallback help when there is no file
 ################################################################################
 function usage() {
   local help_text=''
-  # __my_path is assigned in script that includes this library
-  # shellcheck disable=SC2154
+  if [[ -z ${__my_path:-} ]]; then
+    if [[ -z ${1:-} ]]; then
+      printf 'Help unavailable without a script file.\n' >&2
+      return 1
+    fi
+    printf '%s\n' "$1" >&2
+    return
+  fi
   help_text="$(sed -n 's|^#/.\{0,1\}||p' "${__my_path}")" || return
   printf "%b\n" "${help_text}" >&2
 }
@@ -284,7 +290,14 @@ function is_piped() {
 # Returns: 0 if being sourced; 1 if not being sourced
 #################################################################################
 function is_sourced() {
-  [[ "${BASH_SOURCE[0]}" != "$0" ]]
+  # Bash adds a source frame for both "source" and ".".
+  local frame
+  for frame in "${FUNCNAME[@]}"; do
+    if [[ ${frame} == source ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 ################################################################################

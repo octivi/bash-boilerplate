@@ -171,6 +171,86 @@ EOF
   )
 }
 
+test_header_from_stdin() {
+  local tmp=''
+  local probe=''
+  make_tmp_dir tmp
+  cp "${OBB_HEADER_TEMPLATE}" "${tmp}/probe"
+  cat <<'EOF' >> "${tmp}/probe"
+for constant in __my_name __my_dir __my_path __my_args; do
+  declaration="$(declare -p "${constant}")"
+  [[ ${declaration} == 'declare -r '* ]]
+done
+printf 'name=%s\ndir=%s\npath=%s\nargs=%s\n' "${__my_name}" "${__my_dir}" "${__my_path}" "${__my_args}"
+EOF
+
+  run_and_capture bash < "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" $'name=\ndir=\npath=\nargs='
+
+  run_and_capture bash -o pipefail -c 'cat "$1" | bash' _ "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" $'name=\ndir=\npath=\nargs='
+
+  run_and_capture bash -s -- one 'two words' < "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" $'name=\ndir=\npath=\nargs=one two words'
+
+  # A script with piped input still has a source file.
+  run_and_capture bash -o pipefail -c 'printf "data\n" | bash "$1"' _ "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" $'name=probe\ndir='"${tmp}"$'\npath='"${tmp}/probe"$'\nargs='
+
+  # bash -c has no source file but does not read commands from stdin.
+  probe="$(cat "${tmp}/probe")"
+  run_and_capture bash -c "${probe}"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" $'name=\ndir=\npath=\nargs='
+}
+
+test_full_entrypoint() {
+  local tmp=''
+  local probe=''
+  make_tmp_dir tmp
+  cat "${OBB_HEADER_TEMPLATE}" > "${tmp}/probe"
+  cat <<'EOF' >> "${tmp}/probe"
+#/ Help from the script file
+main() {
+  case ${1:-} in
+    -h) usage 'Help without a file' ;;
+    --no-fallback) usage ;;
+    *) printf 'main: <%s>\n' "$@"; return 42 ;;
+  esac
+}
+EOF
+  cat "${OBB_FULL_TEMPLATE}" >> "${tmp}/probe"
+
+  run_and_capture bash -o pipefail -c 'cat "$1" | bash -s -- "two words" three' _ "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "42"
+  assert_equal "${CAPTURED_OUTPUT}" $'main: <two words>\nmain: <three>'
+
+  probe="$(cat "${tmp}/probe")"
+  run_and_capture bash -c "${probe}" _ direct
+  assert_equal "${CAPTURED_STATUS}" "42"
+  assert_equal "${CAPTURED_OUTPUT}" 'main: <direct>'
+
+  run_and_capture bash -c 'source "$0"; printf "loaded\n"' "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" "loaded"
+
+  run_and_capture bash "${tmp}/probe" -h
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" "Help from the script file"
+
+  run_and_capture bash -s -- -h < "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_equal "${CAPTURED_OUTPUT}" "Help without a file"
+
+  run_and_capture bash -s -- --no-fallback < "${tmp}/probe"
+  assert_equal "${CAPTURED_STATUS}" "1"
+  assert_equal "${CAPTURED_OUTPUT}" "Help unavailable without a script file."
+}
+
 test_header_dirname_failure_propagates() {
   local tmp=''
   make_tmp_dir tmp
@@ -474,6 +554,8 @@ main() {
   [[ -r "${OBB_HEADER_TEMPLATE}" ]] || die 2 "Cannot read ${OBB_HEADER_TEMPLATE}"
 
   run_test "header_directory_resolution" test_header_directory_resolution
+  run_test "header_from_stdin" test_header_from_stdin
+  run_test "full_entrypoint" test_full_entrypoint
   run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
   run_test "help_shows_variant_values" test_help_shows_variant_values
   run_test "updates_single_header_block" test_updates_single_header_block

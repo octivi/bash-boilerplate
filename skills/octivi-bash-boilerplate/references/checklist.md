@@ -26,6 +26,7 @@ not add any OBB header or marker blocks. For that case, marker-specific gates (`
 | `Q-12` | Required    | Static lint             | Script is clean under `shellcheck` (or documented why unavailable)                                 |
 | `Q-13` | Recommended | Usage quality           | `usage()` documents flags, defaults, examples                                                      |
 | `Q-14` | Recommended | Logging quality         | Logging functions are consistent and meaningful                                                    |
-| `Q-15` | Recommended | Structure               | Main flow is in `main()` and invoked once                                                          |
+| `Q-15` | Recommended | Structure               | Direct execution calls `main` once. Sourcing the full OBB block skips its automatic call.          |
 | `Q-16` | Recommended | Refactor compatibility  | Existing CLI behavior remains compatible unless change is requested                                |
 | `Q-17` | Required    | Full-embedded readiness | For `full-embedded`, the `variant=full` block is populated before delivery                         |
+| `Q-18` | Required    | Invocation modes        | Each supported mode preserves arguments and exit status and produces the expected output.          |

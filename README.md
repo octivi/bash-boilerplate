@@ -125,6 +125,11 @@ inject/update the content for you.
 
 Use this when you only need strict mode and base constants.
 
+When Bash reads the script from standard input (`cat script | bash`) or runs it with `bash -c`,
+`__my_name`, `__my_dir`, and `__my_path` are empty. When Bash reads a script file, these
+constants describe the file even if the script receives piped data. Check `[[ -n ${__my_dir} ]]`
+before constructing paths relative to the script directory.
+
 ```bash
 #!/usr/bin/env bash
 
@@ -148,8 +153,9 @@ Then update the marked block:
 
 Use this when you want OBB helper functions like `print`, `error`, `die`, `require_command`, etc.
 
-Important: place the full OBB marker block at the end of the script and keep your own logic above
-it.
+Place the header first and the full OBB block at the end of the script. The full block calls
+`main "$@"` automatically for a script file, standard input, or `bash -c`. Loading the block
+with `source` or `.` skips that call.
 
 ```bash
 #!/usr/bin/env bash
@@ -157,7 +163,14 @@ it.
 #/ Example:
 #/   your-script --help
 
+# >>> OBB:BEGIN variant=header
+# <<< OBB:END
+
 main() {
+  if [[ ${1:-} == --help ]]; then
+    usage 'Usage: bash -s -- [--help]'
+    return
+  fi
   print "Hello from full mode"
 }
 
@@ -170,6 +183,11 @@ Then update the marked block:
 ```bash
 /usr/local/share/octivi-bash-boilerplate-update ./your-script
 ```
+
+Run `cat ./your-script | bash -s -- --help` to try the example through a pipe.
+`usage` reads the script's `#/` comments when a file is available. Without a file it prints
+the optional fallback text to stderr. If no fallback was supplied, it reports that help is
+unavailable and returns 1.
 
 To pin the inserted block to a specific release:
 

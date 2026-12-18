@@ -1,10 +1,9 @@
 ---
 name: octivi-bash-boilerplate
-description:
-  Create, refactor, and migrate Bash scripts with Octivi Bash Boilerplate (OBB) using marker blocks
-  (`# >>> OBB:BEGIN ...` / `# <<< OBB:END`). Use when selecting `header` vs `full` integration,
-  copying ready templates, updating marker blocks, and validating script quality with deterministic
-  checks.
+description: >-
+  Create, refactor, and migrate Bash scripts with Octivi Bash Boilerplate (OBB). Use when choosing
+  an OBB template, updating OBB:BEGIN and OBB:END blocks, or checking how OBB scripts run from a
+  file, standard input, or bash -c.
 ---
 
 # Octivi Bash Boilerplate
@@ -17,6 +16,7 @@ with fixed arguments. Keep such wrappers plain and minimal unless they grow real
 ## Inputs Required
 
 - Script intent and lifecycle (throwaway helper vs maintained CLI).
+- Supported invocation modes (script file, stdin, `bash -c`, or loading with `source`).
 - CLI contract: required/optional flags, positional args, env vars.
 - Output contract: stdout/stderr format, exit codes.
 - Side effects: files, network, permissions, cleanup requirements.

@@ -5,6 +5,7 @@ This is the canonical procedure for new scripts, refactors, and mode migrations.
 ## 1. Capture Contract
 
 - Define purpose in one sentence.
+- Identify how Bash receives the script and whether the script also needs stdin for data.
 - Define CLI input contract: flags, args, env vars, defaults.
 - Define output contract: stdout/stderr format and exit codes.
 - Define side effects and cleanup strategy.
@@ -47,6 +48,22 @@ scripts/generate-skill-templates
 - Parse options deterministically (prefer `getopts`; document alternatives if needed).
 - Validate required input early and return explicit exit codes.
 
+### Entry point and script paths
+
+In `header` and `full-source` scripts, call `main "$@"` explicitly. In `full-embedded` scripts,
+define `main` above the full block. The block calls it once on direct execution and skips the
+call when loaded with `source` or `.`.
+
+When Bash reads commands from stdin or runs `bash -c`, the header leaves `__my_name`,
+`__my_dir`, and `__my_path` empty. Piping data into `bash script.sh` preserves all three.
+Check `[[ -n ${__my_dir} ]]` before using `"${__my_dir}/config"` to avoid reading `/config`.
+For `full-source` without a script directory, set `OBB_PATH` or make the library discoverable
+on `PATH`.
+
+In either full mode, `usage` reads `#/` comments from the script file. If the script also runs
+without a file, pass a short fallback such as `usage 'Usage: bash -s -- [-h]'`. Without a
+file or fallback, `usage` prints a diagnostic to stderr and returns 1.
+
 ## 5. Update OBB Marker Blocks
 
 - Use: `octivi-bash-boilerplate-update ./script.sh`
@@ -57,6 +74,9 @@ scripts/generate-skill-templates
 
 - Run `bash -n` on touched scripts.
 - Run `shellcheck` where available.
+- Exercise the supported invocation modes with safe test inputs. For example, compare
+  `bash script.sh -h` with `bash -s -- -h < script.sh` and
+  `bash -c "$(cat script.sh)" _ -h`. The `_` supplies `$0`, leaving `-h` in `$1`.
 - Apply all required checks from `references/checklist.md`.
 - For refactors, verify backward compatibility unless change was requested.
 
