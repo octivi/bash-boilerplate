@@ -170,6 +170,8 @@ process_marked_blocks() {
   local in_block=0
   local block_count=0
   local marker_variant=''
+  local attribute=''
+  local -a attributes=()
   local chosen_variant=''
   local source_file=''
 
@@ -184,7 +186,7 @@ process_marked_blocks() {
     fi
     line_number=$((line_number + 1))
     if (( in_block == 0 )); then
-      if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|\ ) ]]; then
+      if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|[[:blank:]]) ]]; then
         if (( block_count == 0 )); then
           target_dir="$(dirname -- "${target}")" || return 5
           if ! tmp_out="$(mktemp -- "${target_dir}/.obb-update.XXXXXX")"; then
@@ -201,9 +203,23 @@ process_marked_blocks() {
         fi
         in_block=1
         block_count=$((block_count + 1))
-        if [[ ${line} =~ variant=(full|header) ]]; then
-          marker_variant="${BASH_REMATCH[1]}"
-        fi
+        IFS=$' \t' read -r -a attributes <<< "${line#\# >>> OBB:BEGIN}"
+        for attribute in "${attributes[@]}"; do
+          case "${attribute}" in
+            variant=full|variant=header)
+              if [[ -n ${marker_variant} ]]; then
+                error "File ${target}: duplicate variant for marked OBB block #${block_count}"
+                return 1
+              fi
+              marker_variant="${attribute#variant=}"
+              ;;
+            variant|variant=*)
+              error "File ${target}: invalid variant for marked OBB block #${block_count}: ${attribute}"
+              return 1
+              ;;
+            *) ;; # Other metadata is independent of the variant.
+          esac
+        done
         continue
       fi
 
@@ -240,7 +256,7 @@ process_marked_blocks() {
       continue
     fi
 
-    if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|\ ) ]]; then
+    if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|[[:blank:]]) ]]; then
       error "File ${target}: nested OBB BEGIN marker is not supported"
       return 1
     fi
@@ -301,7 +317,7 @@ build_block() {
   local line_ending="$5"
 
   printf "# >>> OBB:BEGIN variant=%s source=%s version=%s\n" "${variant}" "${source_name}" "${source_version}" || return
-  cat "${source_file}" || return
+  cat -- "${source_file}" || return
   printf "# <<< OBB:END%s" "${line_ending}"
 }
 
@@ -315,7 +331,7 @@ cleanup_target() {
 cleanup() {
   cleanup_target
   if [[ -n ${tmp_dir} && -d ${tmp_dir} ]]; then
-    rm -rf "${tmp_dir}"
+    rm -rf -- "${tmp_dir}"
   fi
 }
 
@@ -438,6 +454,8 @@ main() {
   source_header_file="${tmp_dir}/header.payload"
 
   for target in "${targets[@]}"; do
+    # Even after --, sed and cmp interpret a lone dash as standard input.
+    [[ ${target} != '-' ]] || target='./-'
     if [[ -L ${target} ]]; then
       error "Symbolic links are not supported: ${target}"
       failed_count=$((failed_count + 1))

@@ -485,7 +485,7 @@ line-a
 OLD_HEADER
 # <<< OBB:END
 line-b
-# >>> OBB:BEGIN variant=full source=local version=old
+# >>> OBB:BEGIN version=old source=local variant=full
 OLD_FULL
 # <<< OBB:END
 line-c
@@ -531,6 +531,50 @@ EOF
   run_and_capture "${UPDATE_OBB}" "${file}"
   assert_equal "${CAPTURED_STATUS}" "1"
   assert_str_contains "${CAPTURED_OUTPUT}" "missing variant for marked OBB block #1"
+
+  run_and_capture "${UPDATE_OBB}" --variant header "${file}"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_file_contains "${file}" "# >>> OBB:BEGIN variant=header source=local version=local"
+}
+
+test_invalid_marker_variants() {
+  local tmp='' attributes='' file='' variant=''
+  local -a options=()
+  make_tmp_dir tmp
+  file="${tmp}/invalid-marker"
+
+  for attributes in 'variant=fuller' 'badvariant=header' 'variant=header variant=full' \
+    'variant=header variant=header' 'variant=' 'variant=unknown'; do
+    printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' \
+      "# >>> OBB:BEGIN ${attributes}" OLD '# <<< OBB:END' > "${tmp}/original"
+    cp -- "${tmp}/original" "${file}"
+    for variant in '' header; do
+      # An unrelated attribute is equivalent to an omitted variant.
+      [[ ${attributes} == badvariant=* && -n ${variant} ]] && continue
+      options=()
+      [[ -z ${variant} ]] || options=(--variant "${variant}")
+      run_and_capture "${UPDATE_OBB}" "${options[@]}" "${file}"
+      assert_equal "${CAPTURED_STATUS}" "1"
+      assert_str_contains "${CAPTURED_OUTPUT}" "failed=1"
+      cmp -s -- "${tmp}/original" "${file}" || fail "Invalid marker changed ${file}: ${attributes}"
+    done
+  done
+}
+
+test_target_names_with_dashes_and_spaces() {
+  local tmp='' file=''
+  make_tmp_dir tmp
+  for file in '-file' '-' 'file with spaces'; do
+    printf '%s\n' prefix '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' suffix > "${tmp}/${file}"
+  done
+  run_and_capture bash -c 'cd -- "$1" && "$2" -- -file - "file with spaces"' _ "${tmp}" "${UPDATE_OBB}"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_str_contains "${CAPTURED_OUTPUT}" "updated=3 skipped=0 failed=0"
+  for file in '-file' '-' 'file with spaces'; do
+    assert_file_contains "${tmp}/${file}" '# >>> OBB:BEGIN variant=header source=local version=local'
+    assert_file_contains "${tmp}/${file}" prefix
+    assert_file_contains "${tmp}/${file}" suffix
+  done
 }
 
 test_file_without_markers_is_skipped() {
@@ -933,6 +977,8 @@ main() {
   run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
   run_test "cli_variant_overrides_marker_variant" test_cli_variant_overrides_marker_variant
   run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails
+  run_test "invalid_marker_variants" test_invalid_marker_variants
+  run_test "target_names_with_dashes_and_spaces" test_target_names_with_dashes_and_spaces
   run_test "file_without_markers_is_skipped" test_file_without_markers_is_skipped
   run_test "orphan_end_marker_fails" test_orphan_end_marker_fails
   run_test "missing_end_marker_fails" test_missing_end_marker_fails

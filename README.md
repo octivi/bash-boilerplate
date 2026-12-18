@@ -185,7 +185,9 @@ Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted
 ```
 
 `--variant` accepts `full` or `header`. Without `--variant`, each marked block must define
-`variant=full|header` in its `# >>> OBB:BEGIN ...` marker.
+`variant=full|header` in its `# >>> OBB:BEGIN ...` marker. With `--variant`, the marker may omit
+the variant or specify a valid variant to override. Invalid or duplicate variant attributes are
+rejected even when `--variant` is supplied. Use `--` before target names beginning with a dash.
 
 When `-u/--use` is set, the script downloads release assets and verifies their `.sha256` checksums
 before updating any target files. This option is required when the updater itself runs from
