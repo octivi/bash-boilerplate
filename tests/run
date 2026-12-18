@@ -574,7 +574,11 @@ test_target_names_with_dashes_and_spaces() {
     assert_file_contains "${tmp}/${file}" '# >>> OBB:BEGIN variant=header source=local version=local'
     assert_file_contains "${tmp}/${file}" prefix
     assert_file_contains "${tmp}/${file}" suffix
+    assert_file_not_contains "${tmp}/${file}" OLD
   done
+  run_and_capture bash -c 'cd -- "$1" && "$2" -- -file - "file with spaces"' _ "${tmp}" "${UPDATE_OBB}"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_str_contains "${CAPTURED_OUTPUT}" "updated=0 skipped=3 failed=0"
 }
 
 test_file_without_markers_is_skipped() {
