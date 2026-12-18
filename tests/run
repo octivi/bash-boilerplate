@@ -530,6 +530,78 @@ EOF
   done
 }
 
+test_invalid_update_sources() {
+  local tmp=''
+  local asset=''
+  local invalid_case=''
+  local mode=''
+  local status=0
+  local -a updater=()
+  make_tmp_dir tmp
+  mkdir -p "${tmp}/v9.9.9"
+  cp "${UPDATE_OBB}" "${tmp}/v9.9.9/"
+  printf '%s\n' '# >>> OBB:BEGIN variant=header' 'OLD' '# <<< OBB:END' > "${tmp}/header.original"
+  printf '%s\n' '# >>> OBB:BEGIN variant=full' 'OLD' '# <<< OBB:END' > "${tmp}/full.original"
+
+  for mode in local release; do
+    updater=("${tmp}/v9.9.9/octivi-bash-boilerplate-update")
+    if [[ ${mode} == release ]]; then
+      updater+=(--use 9.9.9)
+    fi
+    for asset in octivi-bash-boilerplate-header octivi-bash-boilerplate; do
+      for invalid_case in empty directory unclosed-strip orphan-strip nested-strip stripped-code comments syntax incomplete missing-symbol; do
+        if [[ ${mode} == release && ${invalid_case} == directory ]]; then
+          continue
+        fi
+        cp "${OBB_HEADER_TEMPLATE}" "${tmp}/v9.9.9/"
+        cp "${OBB_FULL_TEMPLATE}" "${tmp}/v9.9.9/"
+        case "${invalid_case}" in
+          empty) : > "${tmp}/v9.9.9/${asset}" ;;
+          directory)
+            rm "${tmp}/v9.9.9/${asset}"
+            mkdir "${tmp}/v9.9.9/${asset}"
+            ;;
+          unclosed-strip) printf '# OBB:STRIP-BEGIN\n' >> "${tmp}/v9.9.9/${asset}" ;;
+          orphan-strip) printf '# OBB:STRIP-END\n' >> "${tmp}/v9.9.9/${asset}" ;;
+          nested-strip) printf '%s\n' '# OBB:STRIP-BEGIN' '# OBB:STRIP-BEGIN' '# OBB:STRIP-END' '# OBB:STRIP-END' >> "${tmp}/v9.9.9/${asset}" ;;
+          stripped-code)
+            [[ ${asset} == octivi-bash-boilerplate-header ]] || continue
+            printf '%s\n' '# comment' '# OBB:STRIP-BEGIN' 'set -euo pipefail' '# OBB:STRIP-END' > "${tmp}/v9.9.9/${asset}"
+            ;;
+          comments) printf '# only a comment\n\n' > "${tmp}/v9.9.9/${asset}" ;;
+          syntax) printf 'if\n' >> "${tmp}/v9.9.9/${asset}" ;;
+          incomplete) printf 'echo incomplete\n' > "${tmp}/v9.9.9/${asset}" ;;
+          missing-symbol)
+            if [[ ${asset} == octivi-bash-boilerplate-header ]]; then
+              sed -i '/^IFS=/d' "${tmp}/v9.9.9/${asset}"
+            else
+              sed -i 's/^function print()/function other_print()/' "${tmp}/v9.9.9/${asset}"
+            fi
+            ;;
+          *) fail "Unknown source test case: ${invalid_case}" ;;
+        esac
+        if [[ ${mode} == release ]]; then
+          (cd "${tmp}/v9.9.9" && sha256sum octivi-bash-boilerplate > octivi-bash-boilerplate.sha256 &&
+            sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256)
+        fi
+        cp "${tmp}/header.original" "${tmp}/header.sh"
+        cp "${tmp}/full.original" "${tmp}/full.sh"
+        status=0
+        OBB_RELEASE_BASE_URL="file://${tmp}" "${updater[@]}" "${tmp}/header.sh" "${tmp}/full.sh" \
+          > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+        [[ ${status} == 1 ]] || fail "${mode}: ${asset}: ${invalid_case} returned ${status}"
+        [[ ! -s "${tmp}/stdout" ]] || fail "${asset}: ${invalid_case} produced stdout"
+        assert_file_contains "${tmp}/stderr" "/${asset}"
+        cmp -s "${tmp}/header.original" "${tmp}/header.sh" || fail "${asset}: ${invalid_case} changed header target"
+        cmp -s "${tmp}/full.original" "${tmp}/full.sh" || fail "${asset}: ${invalid_case} changed full target"
+        if [[ ${invalid_case} == directory ]]; then
+          rmdir "${tmp}/v9.9.9/${asset}"
+        fi
+      done
+    done
+  done
+}
+
 test_installer_from_local_file_url() {
   local tmp=''
   local release_dir=''
@@ -699,6 +771,7 @@ main() {
   run_test "missing_end_marker_fails" test_missing_end_marker_fails
   run_test "nested_begin_marker_fails" test_nested_begin_marker_fails
   run_test "release_assets_from_local_file_url" test_release_assets_from_local_file_url
+  run_test "invalid_update_sources" test_invalid_update_sources
   run_test "installer_from_local_file_url" test_installer_from_local_file_url
   run_test "unreadable_target_file_fails" test_unreadable_target_file_fails
 

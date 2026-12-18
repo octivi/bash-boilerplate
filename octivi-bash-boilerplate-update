@@ -84,28 +84,69 @@ verify_checksum_file() {
 emit_block_source() {
   local variant="$1"
   local source_file="$2"
-  local line=''
-  local strip=0
 
-  if [[ ${variant} != 'header' ]]; then
-    cat "${source_file}"
-    return
+  # Reject unmatched and nested strip markers. Older headers may omit them.
+  awk -v variant="${variant}" '
+    $0 == "# OBB:STRIP-BEGIN" {
+      if (strip) { invalid = 1; exit }
+      strip = 1
+      if (variant == "header") next
+    }
+    $0 == "# OBB:STRIP-END" {
+      if (!strip) { invalid = 1; exit }
+      strip = 0
+      if (variant == "header") next
+    }
+    variant != "header" || !strip { print }
+    END { if (strip || invalid) exit 1 }
+  ' "${source_file}"
+}
+
+prepare_block_source() {
+  local variant="$1"
+  local source_file="$2"
+  local payload="$3"
+  local symbol=''
+
+  if [[ ! -f ${source_file} || ! -r ${source_file} || ! -s ${source_file} ]]; then
+    error "Source must be a readable, nonempty regular file: ${source_file}"
+    return 1
+  fi
+  # The single awk command returns its status explicitly.
+  # shellcheck disable=SC2310
+  if ! emit_block_source "${variant}" "${source_file}" > "${payload}"; then
+    error "Cannot prepare source (invalid strip markers or read/write error): ${source_file}"
+    return 1
+  fi
+  if ! bash -n "${payload}"; then
+    error "Invalid Bash syntax in source: ${source_file}"
+    return 1
   fi
 
-  while IFS= read -r line || [[ -n ${line} ]]; do
-    if [[ ${line} == '# OBB:STRIP-BEGIN' ]]; then
-      strip=1
-      continue
+  # Check the code shared by supported releases without executing the source.
+  if [[ ${variant} == header ]]; then
+    if ! grep -Eq '^[[:blank:]]*set[[:blank:]]+(-euo[[:blank:]]+pipefail|-o[[:blank:]]+errexit[[:blank:]]+-o[[:blank:]]+nounset[[:blank:]]+-o[[:blank:]]+pipefail)([[:blank:]]|$)' "${payload}"; then
+      error "Incomplete header source (missing strict mode): ${source_file}"
+      return 1
     fi
-    if [[ ${line} == '# OBB:STRIP-END' ]]; then
-      strip=0
-      continue
+    for symbol in __my_name __my_dir __my_path __my_args IFS; do
+      if ! grep -Eq "^[[:blank:]]*(readonly[[:blank:]]+.*)?${symbol}=" "${payload}"; then
+        error "Incomplete header source (missing ${symbol}): ${source_file}"
+        return 1
+      fi
+    done
+  else
+    for symbol in usage now __read_stdin_lines print error warning ok header spin die require_bash_version require_command require_root is_piped is_sourced is_interactive; do
+      if ! grep -Eq "^[[:blank:]]*(function[[:blank:]]+)?${symbol}[[:blank:]]*\\([[:blank:]]*\\)" "${payload}"; then
+        error "Incomplete full source (missing ${symbol}): ${source_file}"
+        return 1
+      fi
+    done
+    if ! grep -Eq '^[[:blank:]]*main[[:blank:]]+"\$@"' "${payload}"; then
+      error "Incomplete full source (missing main invocation): ${source_file}"
+      return 1
     fi
-    if (( strip == 1 )); then
-      continue
-    fi
-    printf "%s\n" "${line}" || return
-  done < "${source_file}"
+  fi
 }
 
 process_marked_blocks() {
@@ -210,16 +251,9 @@ build_block() {
   local source_name="$2"
   local source_version="$3"
   local source_file="$4"
-  local last_char=''
 
   printf "# >>> OBB:BEGIN variant=%s source=%s version=%s\n" "${variant}" "${source_name}" "${source_version}" || return
-  # emit_block_source returns write failures explicitly.
-  # shellcheck disable=SC2310
-  emit_block_source "${variant}" "${source_file}" || return
-  last_char="$(tail -c1 "${source_file}")" || return
-  if [[ -n ${last_char} ]]; then
-    printf "\n" || return
-  fi
+  cat "${source_file}" || return
   printf "# <<< OBB:END\n"
 }
 
@@ -296,18 +330,20 @@ main() {
       ;;
   esac
 
+  require_command awk
+  require_command bash
+  require_command cat
   require_command chmod
   require_command cmp
+  require_command grep
   require_command mktemp
   require_command mv
   require_command sed
-  require_command tail
 
   tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name:-octivi-bash-boilerplate-update}.XXXXXX")"
   trap cleanup EXIT
 
   if [[ -n ${requested_version} ]]; then
-    require_command awk
     require_command curl
     require_command sha256sum
 
@@ -336,14 +372,10 @@ main() {
     return 2
   fi
 
-  if ! [[ -r "${source_full_file}" ]]; then
-    error "Cannot read source file: ${source_full_file}"
-    return 1
-  fi
-  if ! [[ -r "${source_header_file}" ]]; then
-    error "Cannot read source file: ${source_header_file}"
-    return 1
-  fi
+  prepare_block_source full "${source_full_file}" "${tmp_dir}/full.payload"
+  prepare_block_source header "${source_header_file}" "${tmp_dir}/header.payload"
+  source_full_file="${tmp_dir}/full.payload"
+  source_header_file="${tmp_dir}/header.payload"
 
   for target in "${targets[@]}"; do
     if ! [[ -f "${target}" ]]; then
