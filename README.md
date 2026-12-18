@@ -209,7 +209,8 @@ Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted
 `variant=full|header` in its `# >>> OBB:BEGIN ...` marker.
 
 When `-u/--use` is set, the script downloads release assets and verifies their `.sha256` checksums
-before updating any target files.
+before updating any target files. This option is required when the updater itself runs from
+standard input or via `bash -c` because it has no directory to search for local OBB files.
 
 If a target file has no OBB markers, it is skipped with a warning.
 

@@ -6,7 +6,7 @@
 # Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
 # Maintained by Octivi's DevOps team (https://octivi.com/devops)
 
-# >>> OBB:BEGIN variant=header source=github version=v1.3.0
+# >>> OBB:BEGIN variant=header source=local version=local
 ################################################################################
 # Octivi Bash Boilerplate (OBB) Header
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
@@ -14,18 +14,16 @@
 # Unofficial Bash "Strict Mode"
 # http://redsymbol.net/articles/unofficial-bash-strict-mode/
 set -o errexit -o nounset -o pipefail
-# Define common constants regardless if they are used in the script
-__my_name="$(basename -- "${BASH_SOURCE[0]}")"
-readonly __my_name
-__my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
-__my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
-readonly __my_dir
-__my_path="${__my_dir}/${__my_name}"
-# shellcheck disable=SC2034
-readonly __my_path
-__my_args="$*"
-# shellcheck disable=SC2034
-readonly __my_args
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="$(basename -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
 # Set IFS to just newline and tab
 IFS=$'\n\t'
 ################################################################################
@@ -276,6 +274,14 @@ test_help_shows_variant_values() {
   assert_equal "${CAPTURED_STATUS}" "0"
   assert_str_contains "${CAPTURED_OUTPUT}" "--variant full|header"
   assert_str_not_contains "${CAPTURED_OUTPUT}" "--variant auto|full|header"
+
+  run_and_capture bash -s -- --help < "${UPDATE_OBB}"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_str_contains "${CAPTURED_OUTPUT}" "--variant full|header"
+
+  run_and_capture bash -s -- target.sh < "${UPDATE_OBB}"
+  assert_equal "${CAPTURED_STATUS}" "2"
+  assert_str_contains "${CAPTURED_OUTPUT}" "--use VERSION"
 }
 
 test_updates_single_header_block() {
@@ -474,6 +480,11 @@ EOF
   assert_file_contains "${header_target}" "# >>> OBB:BEGIN variant=header source=github version=v9.9.9"
   assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=v9.9.9"
   assert_str_contains "${CAPTURED_OUTPUT}" "SUMMARY total=2 updated=2 skipped=0 failed=0"
+
+  cp "${tmp}/full.original" "${full_target}"
+  run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" bash -s -- -u 9.9.9 "${full_target}" < "${UPDATE_OBB}"
+  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=v9.9.9"
 
   for asset in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
     other_asset=octivi-bash-boilerplate

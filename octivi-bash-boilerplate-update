@@ -27,18 +27,16 @@
 # Unofficial Bash "Strict Mode"
 # http://redsymbol.net/articles/unofficial-bash-strict-mode/
 set -o errexit -o nounset -o pipefail
-# Define common constants regardless if they are used in the script
-__my_name="$(basename -- "${BASH_SOURCE[0]}")"
-readonly __my_name
-__my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
-__my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
-readonly __my_dir
-__my_path="${__my_dir}/${__my_name}"
-# shellcheck disable=SC2034
-readonly __my_path
-__my_args="$*"
-# shellcheck disable=SC2034
-readonly __my_args
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="$(basename -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
 # Set IFS to just newline and tab
 IFS=$'\n\t'
 ################################################################################
@@ -232,12 +230,13 @@ cleanup() {
 }
 
 main() {
+  local synopsis='Usage: octivi-bash-boilerplate-update -u VERSION [--variant full|header] <file> [file...]'
   local requested_version=''
   local requested_variant=''
   local source_name='local'
   local source_version='local'
-  local source_full_file="${__my_dir}/octivi-bash-boilerplate"
-  local source_header_file="${__my_dir}/octivi-bash-boilerplate-header"
+  local source_full_file=''
+  local source_header_file=''
   local target=''
   local rc=0
   local updated_count=0
@@ -251,17 +250,17 @@ main() {
   while (( $# > 0 )); do
     case "$1" in
       -u|--use)
-        (( $# >= 2 )) || { error "Missing value for $1"; usage; return 2; }
+        (( $# >= 2 )) || { error "Missing value for $1"; usage "${synopsis}"; return 2; }
         requested_version="$2"
         shift 2
         ;;
       --variant)
-        (( $# >= 2 )) || { error "Missing value for $1"; usage; return 2; }
+        (( $# >= 2 )) || { error "Missing value for $1"; usage "${synopsis}"; return 2; }
         requested_variant="$2"
         shift 2
         ;;
       -h|--help)
-        usage
+        usage "${synopsis}"
         return 0
         ;;
       --)
@@ -273,7 +272,7 @@ main() {
         ;;
       -*)
         error "Unknown option: $1"
-        usage
+        usage "${synopsis}"
         return 2
         ;;
       *)
@@ -285,7 +284,7 @@ main() {
 
   if (( ${#targets[@]} == 0 )); then
     error "At least one target file is required"
-    usage
+    usage "${synopsis}"
     return 2
   fi
 
@@ -304,7 +303,7 @@ main() {
   require_command sed
   require_command tail
 
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name}.XXXXXX")"
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name:-octivi-bash-boilerplate-update}.XXXXXX")"
   trap cleanup EXIT
 
   if [[ -n ${requested_version} ]]; then
@@ -329,6 +328,12 @@ main() {
 
     verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate"
     verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate-header"
+  elif [[ -n ${__my_dir} ]]; then
+    source_full_file="${__my_dir}/octivi-bash-boilerplate"
+    source_header_file="${__my_dir}/octivi-bash-boilerplate-header"
+  else
+    error "Local OBB files require a script directory. Specify --use VERSION."
+    return 2
   fi
 
   if ! [[ -r "${source_full_file}" ]]; then
@@ -436,14 +441,20 @@ readonly __c_ok="${__c_green}"
 ################################################################################
 # Print help message
 #
-# Usage: usage
+# Usage: usage [fallback_help]
 #
-# Outputs: Help message defined in the script code, prefixed with '#/'
+# Outputs: '#/' comments from the script or fallback help when there is no file
 ################################################################################
 function usage() {
   local help_text=''
-  # __my_path is assigned in script that includes this library
-  # shellcheck disable=SC2154
+  if [[ -z ${__my_path:-} ]]; then
+    if [[ -z ${1:-} ]]; then
+      printf 'Help unavailable without a script file.\n' >&2
+      return 1
+    fi
+    printf '%s\n' "$1" >&2
+    return
+  fi
   help_text="$(sed -n 's|^#/.\{0,1\}||p' "${__my_path}")" || return
   printf "%b\n" "${help_text}" >&2
 }
@@ -670,7 +681,14 @@ function is_piped() {
 # Returns: 0 if being sourced; 1 if not being sourced
 #################################################################################
 function is_sourced() {
-  [[ "${BASH_SOURCE[0]}" != "$0" ]]
+  # Bash adds a source frame for both "source" and ".".
+  local frame
+  for frame in "${FUNCNAME[@]}"; do
+    if [[ ${frame} == source ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 ################################################################################
