@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+#
+# Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
+#
+# Install Octivi Bash Boilerplate from a GitHub release.
+#
+# Usage: [OBB_VERSION=version] bash install
+# OBB_VERSION defaults to latest.
+
+# >>> OBB:BEGIN variant=header source=local version=local
+################################################################################
+# Octivi Bash Boilerplate (OBB) Header
+# Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
+################################################################################
+# Unofficial Bash "Strict Mode"
+# http://redsymbol.net/articles/unofficial-bash-strict-mode/
+set -o errexit -o nounset -o pipefail
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="$(basename -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
+# Set IFS to just newline and tab
+IFS=$'\n\t'
+################################################################################
+# <<< OBB:END
+
+tmp_dir=''
+
+verify_checksum_file() {
+  local artifact="$1"
+  LC_ALL=C awk -v artifact="${artifact}" '
+    NR == 1 {
+      digest = substr($0, 1, 64)
+      separator = substr($0, 65, 2)
+      valid = length(digest) == 64 && digest !~ /[^0-9a-fA-F]/ &&
+              (separator == "  " || separator == " *") && substr($0, 67) == artifact
+    }
+    END {
+      if (NR != 1 || !valid) exit 1
+      print tolower(digest) "  " artifact
+    }
+  ' "${artifact}.sha256" | sha256sum -c - || {
+    printf 'Checksum verification failed: %s\n' "${artifact}.sha256" >&2
+    return 1
+  }
+}
+
+main() {
+  local version="${OBB_VERSION:-latest}"
+  local repo_url="https://github.com/octivi/bash-boilerplate"
+  local artifact=''
+  local -a install_command=(install)
+
+  if (( $# > 0 )); then
+    printf 'Usage: [OBB_VERSION=version] bash install\n' >&2
+    exit 2
+  fi
+
+  if [[ ${version} == latest ]]; then
+    # Resolve latest once so that all downloads refer to a single release.
+    version="$(curl -fsSL -o /dev/null -w '%{url_effective}' "${repo_url}/releases/latest")"
+    version="${version##*/}"
+  fi
+  version="v${version#v}"
+  if ! [[ ${version} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'Invalid release version: %s\n' "${version}" >&2
+    exit 2
+  fi
+
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf -- "${tmp_dir}"' EXIT
+  CDPATH='' cd -- "${tmp_dir}"
+
+  for artifact in octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do
+    curl -fsSL "${repo_url}/releases/download/${version}/${artifact}" -o "${artifact}"
+    curl -fsSL "${repo_url}/releases/download/${version}/${artifact}.sha256" -o "${artifact}.sha256"
+    verify_checksum_file "${artifact}"
+    if ! [[ -s ${artifact} ]] || ! bash -n "${artifact}"; then
+      printf 'Invalid release artifact: %s\n' "${artifact}" >&2
+      exit 1
+    fi
+  done
+
+  if (( EUID != 0 )); then
+    install_command=(sudo install)
+  fi
+  "${install_command[@]}" -m 0644 octivi-bash-boilerplate /usr/local/share/octivi-bash-boilerplate
+  "${install_command[@]}" -m 0644 octivi-bash-boilerplate-header /usr/local/share/octivi-bash-boilerplate-header
+  "${install_command[@]}" -m 0755 octivi-bash-boilerplate-update /usr/local/share/octivi-bash-boilerplate-update
+  printf 'Octivi Bash Boilerplate %s installed.\n' "${version}"
+}
+
+main "$@"

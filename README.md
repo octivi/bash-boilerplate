@@ -52,43 +52,22 @@ npx skills add octivi/bash-boilerplate
 
 ### Manual
 
-Download, verify checksums, and install all OBB files together.
-Checksums downloaded from the same source verify file integrity but do not authenticate the publisher.
+Install the latest release:
 
 ```bash
-(
-  set -euo pipefail
-
-  # or use releases/latest/download if you always want the latest release
-  base_url="https://github.com/octivi/bash-boilerplate/releases/download/v1.1.0"
-
-  verify_checksum_file() {
-    local artifact="$1"
-    LC_ALL=C awk -v artifact="${artifact}" '
-      NR == 1 {
-        digest = substr($0, 1, 64)
-        separator = substr($0, 65, 2)
-        valid = length(digest) == 64 && digest !~ /[^0-9a-fA-F]/ &&
-                (separator == "  " || separator == " *") && substr($0, 67) == artifact
-      }
-      END {
-        if (NR != 1 || !valid) exit 1
-        print tolower(digest) "  " artifact
-      }
-    ' "${artifact}.sha256" | sha256sum -c -
-  }
-
-  for artifact in octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do
-    curl -fsSLO "${base_url}/${artifact}"
-    curl -fsSLO "${base_url}/${artifact}.sha256"
-    verify_checksum_file "${artifact}"
-  done
-
-  sudo install -m 0644 octivi-bash-boilerplate /usr/local/share/octivi-bash-boilerplate
-  sudo install -m 0644 octivi-bash-boilerplate-header /usr/local/share/octivi-bash-boilerplate-header
-  sudo install -m 0755 octivi-bash-boilerplate-update /usr/local/share/octivi-bash-boilerplate-update
-)
+curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash
 ```
+
+We recommend using the latest installer, even when installing an earlier OBB release. Set the
+`OBB_VERSION` environment variable to select a specific version:
+
+```bash
+curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION=v1.3.0 bash
+```
+
+The installer verifies the SHA256 checksums of all three OBB files before installing them in
+`/usr/local/share` (using `sudo` if needed). Checksums downloaded from the same source verify file
+integrity but do not authenticate the publisher.
 
 ### Ansible
 
@@ -291,8 +270,8 @@ The tag push starts the [Release workflow](.github/workflows/release.yml). It ru
 and publishes only if every check passes. The push to `main` can trigger its own checks in parallel.
 
 Verify that the [GitHub release](https://github.com/octivi/bash-boilerplate/releases) includes the
-changelog notes, installation instructions, and these three files, each with a corresponding
-`.sha256` checksum file.
+changelog notes, installation instructions, the `install` installer, and these three files,
+each with a corresponding `.sha256` checksum file.
 
 - `octivi-bash-boilerplate`
 - `octivi-bash-boilerplate-header`
