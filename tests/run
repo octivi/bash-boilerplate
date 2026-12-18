@@ -961,19 +961,20 @@ test_invalid_release_changelogs() {
 }
 
 test_valid_release_changelog() {
-  local tmp='' mode='' commit='' before='' actual='' tag_object='' readme_expected=''
+  local tmp='' mode='' commit='' before='' actual='' tag_object='' readme_expected='' original_head='' status=''
   local entry=$'# Changelog\n\n## [1.2.3] - 2026-12-18\n\n- Fix a bug.\n\n## [1.2.2] - 2026-12-17\n\n- Previous release.\n\n[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3\n[1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2\n'
   make_tmp_dir tmp
-  for mode in unstaged staged committed pending-readme retry-commit retry-tag retry-push; do
+  for mode in unstaged staged committed partially-staged pending-readme retry-commit retry-tag retry-push; do
     (
       export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
       init_release_test_repository "${tmp}/${mode}"
+      original_head=$(git rev-parse HEAD)
       printf '%s' "${entry}" > CHANGELOG.md
       readme_expected=$(sed -e '/^release_tag=/s/=.*/=v1.2.3/' \
         -e '/^    release_tag:/s/: .*/: v1.2.3/' \
         -e '/^# >>> OBB:BEGIN variant=full source=github version=/s/version=.*/version=v1.2.3/' README.md)
       case "${mode}" in
-        unstaged) ;;
+        unstaged | partially-staged) ;;
         staged) git add CHANGELOG.md ;;
         committed) git add CHANGELOG.md; git commit --quiet -m 'Prepare release notes' ;;
         pending-readme)
@@ -1007,8 +1008,7 @@ test_valid_release_changelog() {
         retry-commit)
           local template='skills/octivi-bash-boilerplate/assets/templates/header-only-script'
           git add CHANGELOG.md
-          local original_head original_index original_remote
-          original_head=$(git rev-parse HEAD)
+          local original_index original_remote
           original_index=$(git ls-files --stage)
           original_remote=$(git ls-remote origin)
           printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
@@ -1076,6 +1076,56 @@ test_valid_release_changelog() {
           ;;
         *) fail "Unknown release test mode: ${mode}" ;;
       esac
+      if [[ ${mode} == partially-staged || ${mode} == retry-commit ]]; then
+        printf '%s' "${entry/Fix a bug./Staging-only text.}" > CHANGELOG.md
+        git add CHANGELOG.md
+        printf '%s' "${entry}" > CHANGELOG.md
+        actual=$(git status --short -- CHANGELOG.md)
+        assert_equal "${actual}" 'MM CHANGELOG.md'
+        git show :CHANGELOG.md > "${tmp}/staged-changelog"
+        cp -- CHANGELOG.md "${tmp}/working-changelog"
+        before=$(set -e; release_repository_state)
+
+        if [[ ${mode} == partially-staged ]]; then
+          local diff_layer real_git
+          real_git=$(command -v git)
+          mkdir -- "${tmp}/bin"
+          cat > "${tmp}/bin/git" <<'EOF'
+#!/usr/bin/env bash
+case "${FAIL_DIFF_LAYER}:$*" in
+  'staged:diff --cached --quiet -- CHANGELOG.md' | 'unstaged:diff --quiet -- CHANGELOG.md') exit 128 ;;
+esac
+exec "${REAL_GIT}" "$@"
+EOF
+          chmod +x "${tmp}/bin/git"
+          for diff_layer in staged unstaged; do
+            status=0
+            PATH="${tmp}/bin:${PATH}" REAL_GIT="${real_git}" FAIL_DIFF_LAYER="${diff_layer}" \
+              ./scripts/release v1.2.3 > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+            assert_equal "${status}" 1
+            [[ ! -s ${tmp}/stdout ]] || fail 'Unexpected stdout after Git diff failure'
+            assert_file_contains "${tmp}/stderr" "Cannot check ${diff_layer} changes to CHANGELOG.md (Git exit 128)"
+            actual=$(set -e; release_repository_state)
+            assert_equal "${actual}" "${before}"
+            [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
+          done
+        fi
+
+        status=0
+        ./scripts/release v1.2.3 > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+        assert_equal "${status}" 1
+        [[ ! -s ${tmp}/stdout ]] || fail 'Unexpected stdout for partially staged changelog'
+        assert_file_contains "${tmp}/stderr" 'git diff --cached -- CHANGELOG.md'
+        assert_file_contains "${tmp}/stderr" 'git diff -- CHANGELOG.md'
+        git show :CHANGELOG.md | cmp -s -- - "${tmp}/staged-changelog" || fail 'Staged changelog changed'
+        cmp -s -- CHANGELOG.md "${tmp}/working-changelog" || fail 'Working changelog changed'
+        actual=$(set -e; release_repository_state)
+        assert_equal "${actual}" "${before}"
+        [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
+
+        # Reconcile the two versions before retrying the release.
+        git add CHANGELOG.md
+      fi
       before=$(set -e; release_repository_state)
       run_and_capture ./scripts/release --check-changelog v1.2.3
       assert_equal "${CAPTURED_STATUS}" 0
@@ -1089,7 +1139,7 @@ test_valid_release_changelog() {
         actual=$(git rev-parse HEAD)
         assert_equal "${actual}" "${commit}"
       fi
-      if [[ ${mode} == retry-commit ]]; then
+      if [[ ${mode} == partially-staged || ${mode} == retry-commit ]]; then
         actual=$(git rev-parse HEAD^)
         assert_equal "${actual}" "${original_head}"
       fi
