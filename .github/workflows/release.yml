@@ -73,21 +73,41 @@ jobs:
 
           ## Install
 
+          Checksums downloaded from the same source verify file integrity but do not authenticate the publisher.
+
           ```bash
-          # or use releases/latest/download/... URLs if you always want the latest release
-          curl -fsSLO "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/octivi-bash-boilerplate" \
-            && curl -fsSLO "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/octivi-bash-boilerplate-header" \
-            && curl -fsSLO "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/octivi-bash-boilerplate-update" \
-            && curl -fsSL "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/octivi-bash-boilerplate.sha256" \
-            | sha256sum -c - \
-            && curl -fsSL "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/octivi-bash-boilerplate-header.sha256" \
-            | sha256sum -c - \
-            && curl -fsSL "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/octivi-bash-boilerplate-update.sha256" \
-            | sha256sum -c - \
-            && sudo install -m 0644 octivi-bash-boilerplate /usr/local/share/octivi-bash-boilerplate \
-            && sudo install -m 0644 octivi-bash-boilerplate-header /usr/local/share/octivi-bash-boilerplate-header \
-            && sudo install -m 0755 octivi-bash-boilerplate-update /usr/local/share/octivi-bash-boilerplate-update \
-            || { echo "Checksum verification failed; aborting installation." >&2; exit 1; }
+          (
+            set -euo pipefail
+
+            # or use releases/latest/download if you always want the latest release
+            base_url="https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}"
+
+            verify_checksum_file() {
+              local artifact="$1"
+              LC_ALL=C awk -v artifact="${artifact}" '
+                NR == 1 {
+                  digest = substr($0, 1, 64)
+                  separator = substr($0, 65, 2)
+                  valid = length(digest) == 64 && digest !~ /[^0-9a-fA-F]/ &&
+                          (separator == "  " || separator == " *") && substr($0, 67) == artifact
+                }
+                END {
+                  if (NR != 1 || !valid) exit 1
+                  print tolower(digest) "  " artifact
+                }
+              ' "${artifact}.sha256" | sha256sum -c -
+            }
+
+            for artifact in octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do
+              curl -fsSLO "${base_url}/${artifact}"
+              curl -fsSLO "${base_url}/${artifact}.sha256"
+              verify_checksum_file "${artifact}"
+            done
+
+            sudo install -m 0644 octivi-bash-boilerplate /usr/local/share/octivi-bash-boilerplate
+            sudo install -m 0644 octivi-bash-boilerplate-header /usr/local/share/octivi-bash-boilerplate-header
+            sudo install -m 0755 octivi-bash-boilerplate-update /usr/local/share/octivi-bash-boilerplate-update
+          )
           ```
           EOF
 

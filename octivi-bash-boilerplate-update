@@ -59,13 +59,25 @@ download_asset() {
 
 verify_checksum_file() {
   local dir="$1"
-  local checksum_file="$2"
-  if ! [[ -s "${dir}/${checksum_file}" ]]; then
-    error "Checksum file is missing or empty: ${checksum_file}"
-    return 1
-  fi
+  local artifact="$2"
+  local checksum_file="${artifact}.sha256"
 
-  if ! (cd "${dir}" && sha256sum -c "${checksum_file}" > /dev/null 2>&1); then
+  # Validate the entire manifest before constructing a record for the expected artifact.
+  if ! (
+    cd "${dir}" &&
+      LC_ALL=C awk -v artifact="${artifact}" '
+        NR == 1 {
+          digest = substr($0, 1, 64)
+          separator = substr($0, 65, 2)
+          valid = length(digest) == 64 && digest !~ /[^0-9a-fA-F]/ &&
+                  (separator == "  " || separator == " *") && substr($0, 67) == artifact
+        }
+        END {
+          if (NR != 1 || !valid) exit 1
+          print tolower(digest) "  " artifact
+        }
+      ' "${checksum_file}" | sha256sum -c - > /dev/null
+  ) 2>/dev/null; then
     error "Checksum verification failed: ${checksum_file}"
     return 1
   fi
@@ -296,6 +308,7 @@ main() {
   trap cleanup EXIT
 
   if [[ -n ${requested_version} ]]; then
+    require_command awk
     require_command curl
     require_command sha256sum
 
@@ -314,8 +327,8 @@ main() {
     download_asset "${base_url}/${tag}/octivi-bash-boilerplate-header" "${source_header_file}"
     download_asset "${base_url}/${tag}/octivi-bash-boilerplate-header.sha256" "${tmp_dir}/octivi-bash-boilerplate-header.sha256"
 
-    verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate.sha256"
-    verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate-header.sha256"
+    verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate"
+    verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate-header"
   fi
 
   if ! [[ -r "${source_full_file}" ]]; then

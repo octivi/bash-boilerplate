@@ -353,29 +353,90 @@ test_release_assets_from_local_file_url() {
   local tmp=''
   local release_root=''
   local release_tag='v9.9.9'
-  local file=''
+  local release_dir=''
+  local asset=''
+  local other_asset=''
+  local manifest=''
+  local invalid_case=''
+  local status=0
+  local header_target=''
+  local full_target=''
   make_tmp_dir tmp
   release_root="${tmp}/release"
-  mkdir -p "${release_root}/${release_tag}"
+  release_dir="${release_root}/${release_tag}"
+  mkdir -p "${release_dir}"
 
-  cp "${OBB_FULL_TEMPLATE}" "${release_root}/${release_tag}/octivi-bash-boilerplate"
-  cp "${OBB_HEADER_TEMPLATE}" "${release_root}/${release_tag}/octivi-bash-boilerplate-header"
+  cp "${OBB_FULL_TEMPLATE}" "${release_dir}/octivi-bash-boilerplate"
+  cp "${OBB_HEADER_TEMPLATE}" "${release_dir}/octivi-bash-boilerplate-header"
   (
-    cd "${release_root}/${release_tag}"
+    cd "${release_dir}"
     sha256sum octivi-bash-boilerplate > octivi-bash-boilerplate.sha256
     sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256
   )
 
-  file="${tmp}/use-release.sh"
-  cat <<'EOF' > "${file}"
+  header_target="${tmp}/header.sh"
+  full_target="${tmp}/full.sh"
+  cat <<'EOF' > "${tmp}/header.original"
 # >>> OBB:BEGIN variant=header source=local version=old
 OLD
 # <<< OBB:END
 EOF
+  cat <<'EOF' > "${tmp}/full.original"
+# >>> OBB:BEGIN variant=full source=local version=old
+OLD
+# <<< OBB:END
+EOF
+  cp "${tmp}/header.original" "${header_target}"
+  cp "${tmp}/full.original" "${full_target}"
 
-  run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" -u 9.9.9 "${file}"
+  run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" -u 9.9.9 "${header_target}" "${full_target}"
   assert_equal "${CAPTURED_STATUS}" "0"
-  assert_file_contains "${file}" "# >>> OBB:BEGIN variant=header source=github version=v9.9.9"
+  assert_file_contains "${header_target}" "# >>> OBB:BEGIN variant=header source=github version=v9.9.9"
+  assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=v9.9.9"
+  assert_str_contains "${CAPTURED_OUTPUT}" "SUMMARY total=2 updated=2 skipped=0 failed=0"
+
+  for asset in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
+    other_asset=octivi-bash-boilerplate
+    if [[ ${asset} == "${other_asset}" ]]; then
+      other_asset=octivi-bash-boilerplate-header
+    fi
+    manifest="${release_dir}/${asset}.sha256"
+    cp "${manifest}" "${tmp}/valid.sha256"
+    cp "${release_dir}/${asset}" "${tmp}/valid-asset"
+    for invalid_case in foreign-name multiple-records wrong-hash malformed-hash empty extra-blank-line tampered-asset; do
+      case "${invalid_case}" in
+        foreign-name)
+          cp "${release_dir}/${other_asset}.sha256" "${manifest}"
+          printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
+          ;;
+        multiple-records) cat "${tmp}/valid.sha256" "${release_dir}/${other_asset}.sha256" > "${manifest}" ;;
+        wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${manifest}" ;;
+        malformed-hash) printf 'invalid  %s\n' "${asset}" > "${manifest}" ;;
+        empty) : > "${manifest}" ;;
+        extra-blank-line)
+          cp "${tmp}/valid.sha256" "${manifest}"
+          printf '\n' >> "${manifest}"
+          ;;
+        tampered-asset)
+          cp "${tmp}/valid.sha256" "${manifest}"
+          printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
+          ;;
+        *) fail "Unknown checksum test case: ${invalid_case}" ;;
+      esac
+      cp "${tmp}/header.original" "${header_target}"
+      cp "${tmp}/full.original" "${full_target}"
+      status=0
+      OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" -u 9.9.9 "${header_target}" "${full_target}" \
+        > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+      [[ ${status} == 1 ]] || fail "${asset}: ${invalid_case} returned ${status}"
+      [[ ! -s "${tmp}/stdout" ]] || fail "${asset}: ${invalid_case} produced stdout"
+      assert_file_contains "${tmp}/stderr" "${asset}.sha256"
+      cmp -s "${tmp}/header.original" "${header_target}" || fail "${asset}: ${invalid_case} changed header target"
+      cmp -s "${tmp}/full.original" "${full_target}" || fail "${asset}: ${invalid_case} changed full target"
+      cp "${tmp}/valid-asset" "${release_dir}/${asset}"
+    done
+    cp "${tmp}/valid.sha256" "${manifest}"
+  done
 }
 
 test_unreadable_target_file_fails() {
