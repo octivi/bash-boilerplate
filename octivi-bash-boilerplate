@@ -210,7 +210,7 @@ function spin() {
   local i=0
   local sp=''
   local n=0
-  local tty_fd=0
+  local status=0
   local locale="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
 
   if [[ ${locale^^} != *UTF-8* && ${locale^^} != *UTF8* ]]; then
@@ -227,12 +227,21 @@ function spin() {
   esac
 
   n=${#sp}
-  { exec {tty_fd}</dev/tty; } 2>/dev/null || return 0
-  printf ' ' || return
-  while :; do
-    printf '\b%s' "${sp:i++%n:1}" || return
-    IFS= read -r -t 0.1 -u "${tty_fd}" || true
-  done
+  { : </dev/tty; } 2>/dev/null || return 0
+  # Hold an empty private pipe open for reading and writing so it cannot reach
+  # EOF. Timed reads leave terminal input untouched and need no sleep process.
+  # The wait below checks the process substitution's exit status.
+  # shellcheck disable=SC2312
+  {
+    wait "$!" || return
+    printf ' ' || return
+    while :; do
+      printf '\b%s' "${sp:i++%n:1}" || return
+      status=0
+      IFS= read -r -t 0.1 || status=$?
+      (( status > 128 )) || return "${status}"
+    done
+  } <> <(:)
 }
 
 ################################################################################

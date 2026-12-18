@@ -37,6 +37,9 @@ scripts. Copy and paste this code at the beginning of your Bash script files.
 ## Requirements
 
 - Bash 4.4 or newer
+- Spinner animation requires a controlling terminal and support for opening a process substitution
+  pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
+  per spinner.
 
 ## Install
 

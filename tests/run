@@ -405,12 +405,17 @@ case "$1" in
   detached) exec setsid --wait bash "$0" no-tty ;;
   redirected) exec > "${SPIN_TEST_DIR}/redirected" ;;
   failure) printf() { return 73; } ;;
+  input) trap ': > "${SPIN_TEST_DIR}/input-done"' EXIT ;;
   *) ;;
 esac
 
 spin line &
 spin_pid=$!
-if [[ $1 == tty ]]; then
+if [[ $1 == input ]]; then
+  # Wait for the echoed input and two more frames before stopping the spinner.
+  while [[ $(<"${SPIN_TEST_DIR}/stdout") != *hello*$'\b'*$'\b'* ]]; do sleep 0.01; done
+  kill -0 "${spin_pid}"
+elif [[ $1 == tty ]]; then
   sleep 0.3
   kill -0 "${spin_pid}"
 else
@@ -426,6 +431,15 @@ else
   stop_spin "${spin_pid}"
 fi
 if kill -0 "${spin_pid}" 2>/dev/null; then exit 1; fi
+if [[ $1 == input ]]; then
+  # The session should only contain this probe and the ps process.
+  mapfile -t processes <<< "$(ps -s "$$" -o pid=)"
+  [[ ${#processes[@]} == 2 ]] || { echo 'Unexpected processes after stop_spin' >&2; exit 1; }
+  IFS= read -r -t 1 line || { echo 'No terminal input after stop_spin' >&2; exit 1; }
+  [[ ${line} == hello ]] || { echo 'Incorrect terminal input after stop_spin' >&2; exit 1; }
+  printf '%s\n' "${line}" > "${SPIN_TEST_DIR}/received"
+  if IFS= read -r -t 0.1 line || [[ -n ${line} ]]; then exit 1; fi
+fi
 echo continued >&2
 EOF
 
@@ -449,6 +463,20 @@ EOF
     fi
   done
   [[ ! -s "${tmp}/redirected" ]] || fail "Spinner wrote to redirected stdout"
+
+  # Inject input after the first frame and keep stdin open until the probe exits.
+  : > "${tmp}/stdout"
+  # shellcheck disable=SC2016
+  timeout 10 bash -c '
+    while [[ $(<"$1/stdout") != *"$2"* ]]; do sleep 0.01; done
+    printf "hello\n"
+    while [[ ! -e $1/input-done ]]; do sleep 0.01; done
+  ' _ "${tmp}" $'\b-' | SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" SHELL=/bin/bash timeout 10 script --quiet --return --echo always \
+    --command 'exec bash "$SPIN_TEST_DIR/probe" input 2>"$SPIN_TEST_DIR/stderr"' \
+    /dev/null >"${tmp}/stdout" || { cat "${tmp}/stderr" >&2; fail "Spinner terminal input"; }
+  printf 'hello\n' > "${tmp}/expected.input"
+  cmp -s "${tmp}/expected.input" "${tmp}/received" || fail "Unexpected terminal input"
+  cmp -s "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr with terminal input"
 }
 
 test_header_dirname_failure_propagates() {
