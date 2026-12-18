@@ -592,14 +592,14 @@ function now() {
 #
 # Usage: __read_stdin_lines <function_name>
 #
-# Returns: 0 when stdin is piped and all calls succeed, 1 otherwise
+# Returns: 0 when all calls succeed, otherwise the last nonzero callback status
 ################################################################################
 function __read_stdin_lines() {
-  local func="$1" line
-  shift
-  (($# == 0)) && [[ -p /dev/stdin ]] || return 1
-  # No arguments and stdin is opened, so read message from stdin and execute the function for each line
-  while read -r line; do "${func}" "${line}"; done
+  local func="$1" line status=0
+  while IFS= read -r line || [[ -n ${line} ]]; do
+    "${func}" "${line}" || status=$?
+  done
+  return "${status}"
 }
 
 ################################################################################
@@ -612,9 +612,10 @@ function __read_stdin_lines() {
 ################################################################################
 function print() {
   local timestamp=''
-  # A nonzero status selects the direct-message path.
-  # shellcheck disable=SC2310
-  __read_stdin_lines print "$@" && return
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines print
+    return
+  fi
   # now returns the status of its single printf command.
   # shellcheck disable=SC2310,SC2311
   timestamp="$(now)" || return
@@ -630,8 +631,10 @@ function print() {
 # Outputs: message
 ################################################################################
 function error() {
-  # shellcheck disable=SC2310
-  __read_stdin_lines error "$@" && return
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines error
+    return
+  fi
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_error}ERROR: $*${__c_rst}" 1>&2; else print "ERROR: $*" 1>&2; fi
 }
 
@@ -644,8 +647,10 @@ function error() {
 # Outputs: message
 ################################################################################
 function warning() {
-  # shellcheck disable=SC2310
-  __read_stdin_lines warning "$@" && return
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines warning
+    return
+  fi
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_warning}WARN: $*${__c_rst}" 1>&2; else print "WARN: $*" 1>&2; fi
 }
 
@@ -658,8 +663,10 @@ function warning() {
 # Outputs: message
 ################################################################################
 function ok() {
-  # shellcheck disable=SC2310
-  __read_stdin_lines ok "$@" && return
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines ok
+    return
+  fi
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_ok}OK: $*${__c_rst}"; else print "OK: $*"; fi
 }
 
@@ -672,9 +679,19 @@ function ok() {
 # Outputs: header
 ################################################################################
 function header() {
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines header
+    return
+  fi
+  local status=0
+  # Preserve write failures even when subsequent lines succeed.
   # shellcheck disable=SC2310
-  __read_stdin_lines header "$@" && return
-  print "##########"; print "# $*"; print "##########"
+  print "##########" || status=$?
+  # shellcheck disable=SC2310
+  print "# $*" || status=$?
+  # shellcheck disable=SC2310
+  print "##########" || status=$?
+  return "${status}"
 }
 
 ################################################################################

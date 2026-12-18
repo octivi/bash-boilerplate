@@ -249,6 +249,85 @@ EOF
   assert_equal "${CAPTURED_OUTPUT}" "Help unavailable without a script file."
 }
 
+test_logging_pipelines() (
+  local tmp='' logger scenario input status expected_status line stream other_stream
+  local -a lines=()
+  TMP_DIRS=()
+  make_tmp_dir tmp
+  trap cleanup EXIT
+
+  # Use a fixed timestamp and disable colors so both streams can be compared byte for byte.
+  # shellcheck disable=SC2329
+  now() { printf 'TIME'; }
+  export NO_COLOR=1
+  unset FORCE_COLOR
+
+  for logger in print error warning ok header; do
+    stream=stdout
+    other_stream=stderr
+    if [[ ${logger} == error || ${logger} == warning ]]; then
+      stream=stderr
+      other_stream=stdout
+    fi
+
+    for scenario in terminated unterminated solo whitespace empty failure arguments; do
+      expected_status=0
+      case "${scenario}" in
+        terminated) input=$'first\nsecond\n'; lines=(first second) ;;
+        unterminated) input=$'first\nsecond'; lines=(first second) ;;
+        solo) input=solo; lines=(solo) ;;
+        whitespace) input=$'\tfirst\t\n\n second \n'; lines=($'\tfirst\t' '' ' second ') ;;
+        empty) input=''; lines=() ;;
+        failure) input=$'first\nsecond\n'; lines=(first second); expected_status=73 ;;
+        arguments) input=$'ignored\n'; lines=(direct) ;;
+        *) fail "Unknown logging test case: ${scenario}" ;;
+      esac
+
+      : > "${tmp}/expected"
+      for line in "${lines[@]}"; do
+        case "${logger}" in
+          print) printf 'TIME %s\n' "${line}" ;;
+          error) printf 'TIME ERROR: %s\n' "${line}" ;;
+          warning) printf 'TIME WARN: %s\n' "${line}" ;;
+          ok) printf 'TIME OK: %s\n' "${line}" ;;
+          header) printf 'TIME ##########\nTIME # %s\nTIME ##########\n' "${line}" ;;
+          *) fail "Unknown logger: ${logger}" ;;
+        esac
+      done >> "${tmp}/expected"
+
+      set +e
+      (
+        set -e
+        printf '%s' "${input}" | (
+          if [[ ${scenario} == failure ]]; then
+            # Emit the first message but simulate a failed write on that line.
+            # shellcheck disable=SC2329
+            printf() {
+              # Forward the original printf format and arguments.
+              # shellcheck disable=SC2059
+              builtin printf "$@" || return
+              [[ ${!#} != *first* ]] || return 73
+            }
+          fi
+          if [[ ${scenario} == arguments ]]; then
+            "${logger}" direct
+            IFS= read -r line
+            [[ ${line} == ignored ]]
+          else
+            "${logger}"
+          fi
+        )
+      ) > "${tmp}/stdout" 2> "${tmp}/stderr"
+      status=$?
+      set -e
+
+      [[ ${status} == "${expected_status}" ]] || fail "${logger}: ${scenario} status ${status}, expected ${expected_status}"
+      diff -u "${tmp}/expected" "${tmp}/${stream}" || fail "${logger}: ${scenario} output"
+      [[ ! -s "${tmp}/${other_stream}" ]] || fail "${logger}: ${scenario} unexpected output on ${other_stream}"
+    done
+  done
+)
+
 test_header_dirname_failure_propagates() {
   local tmp=''
   make_tmp_dir tmp
@@ -1184,6 +1263,7 @@ main() {
   run_test "header_directory_resolution" test_header_directory_resolution
   run_test "header_from_stdin" test_header_from_stdin
   run_test "full_entrypoint" test_full_entrypoint
+  run_test "logging_pipelines" test_logging_pipelines
   run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
   run_test "help_shows_variant_values" test_help_shows_variant_values
   run_test "updates_single_header_block" test_updates_single_header_block
