@@ -15,8 +15,8 @@ name: Tests
   workflow_call:
 
 jobs:
-  shellcheck:
-    name: ShellCheck
+  linters:
+    name: Run linters
     runs-on: ubuntu-slim
     steps:
       - name: Check out repository code
@@ -24,18 +24,27 @@ jobs:
 
       - name: Install tools using mise
         uses: jdx/mise-action@v5
+        with:
+          install_args: shellcheck yamllint
 
       - parallel:
-          - name: Validate YAML files (Yamllint)
-            run: ./tests/test_yaml
-
           - name: Validate Shell scripts (Shellcheck)
             run: ./tests/test_shell
+
+          - name: Validate YAML files (Yamllint)
+            run: ./tests/test_yaml
 
           - name: Validate skills
             env:
               EXPECTED_TEMPLATE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
             run: ./tests/validate-skills
+
+  tests:
+    name: Run tests
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
 
       - name: Run tests
         run: ./tests/run
