@@ -964,7 +964,7 @@ test_valid_release_changelog() {
   local tmp='' mode='' commit='' before='' actual='' tag_object='' readme_expected=''
   local entry=$'# Changelog\n\n## [1.2.3] - 2026-12-18\n\n- Fix a bug.\n\n## [1.2.2] - 2026-12-17\n\n- Previous release.\n\n[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3\n[1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2\n'
   make_tmp_dir tmp
-  for mode in unstaged staged committed pending-readme retry-push; do
+  for mode in unstaged staged committed pending-readme retry-commit retry-tag retry-push; do
     (
       export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
       init_release_test_repository "${tmp}/${mode}"
@@ -1004,6 +1004,63 @@ test_valid_release_changelog() {
           assert_equal "${actual}" "${before}"
           chmod -x README.md
           ;;
+        retry-commit)
+          local template='skills/octivi-bash-boilerplate/assets/templates/header-only-script'
+          git add CHANGELOG.md
+          local original_head original_index original_remote
+          original_head=$(git rev-parse HEAD)
+          original_index=$(git ls-files --stage)
+          original_remote=$(git ls-remote origin)
+          printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
+          chmod +x .git/hooks/pre-commit
+          run_and_capture ./scripts/release v1.2.3
+          assert_equal "${CAPTURED_STATUS}" 1
+          actual=$(git rev-parse HEAD)
+          assert_equal "${actual}" "${original_head}"
+          actual=$(git ls-files --stage)
+          assert_equal "${actual}" "${original_index}"
+          actual=$(git ls-remote origin)
+          assert_equal "${actual}" "${original_remote}"
+          actual=$(cat CHANGELOG.md)
+          assert_equal "${actual}" "${entry%$'\n'}"
+          rm -- .git/hooks/pre-commit
+          cp -- "${template}" "${tmp}/generated-template"
+          printf '\n# User edit\n' >> "${template}"
+          before=$(set -e; release_repository_state)
+          run_and_capture ./scripts/release v1.2.3
+          assert_equal "${CAPTURED_STATUS}" 1
+          actual=$(set -e; release_repository_state)
+          assert_equal "${actual}" "${before}"
+          cp -- "${tmp}/generated-template" "${template}"
+          git add "${template}"
+          before=$(set -e; release_repository_state)
+          run_and_capture ./scripts/release v1.2.3
+          assert_equal "${CAPTURED_STATUS}" 1
+          actual=$(set -e; release_repository_state)
+          assert_equal "${actual}" "${before}"
+          git restore --staged "${template}"
+          # Also accept an interrupted generation with only some files stamped.
+          git restore --worktree "${template}"
+          ;;
+        retry-tag)
+          # An interrupted tag creation leaves the release commit on main.
+          git config tag.gpgSign true
+          git config gpg.program false
+          run_and_capture ./scripts/release v1.2.3
+          [[ ${CAPTURED_STATUS} != 0 ]] || fail "Tag creation unexpectedly succeeded"
+          commit=$(git rev-parse HEAD)
+          actual=$(git log -1 --format=%s)
+          assert_equal "${actual}" 'chore: release v1.2.3'
+          git config --unset tag.gpgSign
+          git config --unset gpg.program
+          git tag -a -m conflict v1.2.3 HEAD^
+          before=$(set -e; release_repository_state)
+          run_and_capture ./scripts/release v1.2.3
+          assert_equal "${CAPTURED_STATUS}" 1
+          actual=$(set -e; release_repository_state)
+          assert_equal "${actual}" "${before}"
+          git tag -d v1.2.3
+          ;;
         retry-push)
           printf '#!/bin/sh\nexit 1\n' > "${tmp}/${mode}/origin.git/hooks/pre-receive"
           chmod +x "${tmp}/${mode}/origin.git/hooks/pre-receive"
@@ -1028,6 +1085,14 @@ test_valid_release_changelog() {
 
       run_and_capture ./scripts/release v1.2.3
       assert_equal "${CAPTURED_STATUS}" 0
+      if [[ ${mode} == retry-tag ]]; then
+        actual=$(git rev-parse HEAD)
+        assert_equal "${actual}" "${commit}"
+      fi
+      if [[ ${mode} == retry-commit ]]; then
+        actual=$(git rev-parse HEAD^)
+        assert_equal "${actual}" "${original_head}"
+      fi
       if [[ ${mode} == retry-push ]]; then
         actual=$(git rev-parse HEAD)
         assert_equal "${actual}" "${commit}"

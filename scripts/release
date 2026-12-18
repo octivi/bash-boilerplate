@@ -114,6 +114,42 @@ validate_changelog() {
   ' CHANGELOG.md || fail 1 "CHANGELOG.md must define exactly one '[${version}]: ${release_url}' link reference."
 }
 
+validate_pending_templates() (
+  local tag="$1"
+  local changes template tmp_dir
+  local -a templates=(header-only-script full-obb-script-source full-obb-script-embedded)
+
+  changes=$(git status --porcelain --untracked-files=all -- "${template_dir}")
+  [[ -n "${changes}" ]] || return 0
+  git diff --cached --quiet -- "${template_dir}" ||
+    fail 1 "Commit or set aside staged changes to skill templates before releasing."
+  changes=$(git diff --summary HEAD -- "${template_dir}")
+  [[ -z "${changes}" ]] || fail 1 "Commit or set aside changes to skill templates before releasing."
+  changes=$(git status --porcelain --untracked-files=all -- "${template_dir}" \
+    ":(exclude)${template_dir}/${templates[0]}" \
+    ":(exclude)${template_dir}/${templates[1]}" \
+    ":(exclude)${template_dir}/${templates[2]}")
+  [[ -z "${changes}" ]] || fail 1 "Commit or set aside changes to skill templates before releasing."
+
+  # Generate from committed inputs so edits outside the OBB markers cannot
+  # become part of the expected result.
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf -- "${tmp_dir}"' EXIT
+  git archive HEAD -- scripts/generate-skill-templates octivi-bash-boilerplate \
+    octivi-bash-boilerplate-header octivi-bash-boilerplate-update "${template_dir}" |
+    tar -xf - -C "${tmp_dir}"
+  "${tmp_dir}/scripts/generate-skill-templates" --version "${tag}" > /dev/null
+
+  # A previous attempt may have stopped partway through template generation.
+  for template in "${templates[@]}"; do
+    template="${template_dir}/${template}"
+    if ! git diff --quiet HEAD -- "${template}"; then
+      cmp -s -- "${template}" "${tmp_dir}/${template}" ||
+        fail 1 "Commit or set aside changes to ${template} before releasing."
+    fi
+  done
+)
+
 main() {
   if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then
     usage
@@ -159,8 +195,9 @@ main() {
   validate_changelog "${tag}"
 
   # The caller can leave release notes pending in CHANGELOG.md.
-  changes=$(git status --porcelain --untracked-files=all -- . ':(exclude)CHANGELOG.md' ':(exclude)README.md')
+  changes=$(git status --porcelain --untracked-files=all -- . ':(exclude)CHANGELOG.md' ':(exclude)README.md' ":(exclude)${template_dir}")
   [[ -z "${changes}" ]] || fail 1 "Commit or set aside changes outside CHANGELOG.md before releasing."
+  validate_pending_templates "${tag}"
   # Allow an unfinished release to leave its generated README update pending.
   [[ -f README.md && ! -L README.md ]] || fail 1 "README.md must be a regular file."
   readme_changes=$(git status --porcelain -- README.md)
@@ -173,7 +210,7 @@ main() {
     git show HEAD:README.md | sed -E "${readme_update}" | cmp -s - README.md ||
       fail 1 "Commit or set aside changes to README.md before releasing."
   fi
-  release_changes=$(git status --porcelain -- CHANGELOG.md README.md)
+  release_changes=$(git status --porcelain -- CHANGELOG.md README.md "${template_dir}")
 
   commit=$(git rev-parse "${branch_ref}")
   # A rejected push can leave a local tag ready to retry.
@@ -193,7 +230,8 @@ main() {
     if [[ "${commit_subject}" != "${release_message}" ]] ||
       ! git diff --quiet HEAD -- CHANGELOG.md README.md "${template_dir}"; then
       # Limit the commit to release files and allow it when those files were already committed.
-      git commit --only --allow-empty -m "${release_message}" -- CHANGELOG.md README.md "${template_dir}"
+      git commit --only --allow-empty -m "${release_message}" -- CHANGELOG.md README.md "${template_dir}" ||
+        fail 1 "Commit failed. Resolve the Git error and rerun ${__my_name} ${tag} to retry."
     fi
     # Check for changes from commit hooks or edits made while preparing the release.
     changes=$(git status --porcelain --untracked-files=all)

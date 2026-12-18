@@ -315,8 +315,10 @@ requested tag, containing release notes and defining the correct release link. U
 the release tags in the README examples, regenerates the skill templates with the tag in their OBB
 markers and records those updates together with any pending changelog changes in a single release
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
-the tag to `origin` atomically. If the push fails, resolve the Git error and rerun the same command
-to retry with the local tag.
+the tag to `origin` atomically. If committing, tagging or pushing fails, resolve the Git error and
+rerun the same command. The script accepts pending generated updates for that tag and reuses an
+existing release commit or annotated tag when possible. Other changes to the README or templates
+must be committed or set aside first.
 
 The tag push starts the [Release workflow](.github/workflows/release.yml). It runs the
 [Tests workflow](.github/workflows/tests.yml) on the tagged commit, including template validation,
