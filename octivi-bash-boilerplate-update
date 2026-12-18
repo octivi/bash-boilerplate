@@ -11,7 +11,9 @@
 #/ Symbolic links are rejected. Changed files are replaced atomically.
 #/
 #/ Options:
-#/   -u, --use VERSION         Use release assets from version (e.g. 1.1.1 or v1.1.1)
+#/   -u, --use VERSION         Use release assets from X.Y.Z or vX.Y.Z (e.g. v1.1.1)
+#/                             Custom OBB_RELEASE_BASE_URL or OBB_REPO also accepts
+#/                             -prerelease and +build suffixes
 #/   --variant full|header
 #/                             Force target variant for all blocks
 #/   -h, --help                Show this help
@@ -335,8 +337,20 @@ cleanup() {
   fi
 }
 
+valid_release_version() {
+  local LC_ALL=C
+  local pattern='^v?[0-9]+\.[0-9]+\.[0-9]+'
+
+  # Match the installer's numeric release format, including leading zeros.
+  # Custom sources also support the suffixes accepted by the template generator.
+  if [[ -n ${OBB_RELEASE_BASE_URL:-} || ${__repo} != octivi/bash-boilerplate ]]; then
+    pattern+='(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
+  fi
+  [[ $1 =~ ${pattern}$ ]]
+}
+
 main() {
-  local synopsis='Usage: octivi-bash-boilerplate-update -u VERSION [--variant full|header] <file> [file...]'
+  local synopsis='Usage: octivi-bash-boilerplate-update [-u VERSION] [--variant full|header] <file> [file...]'
   local requested_version=''
   local requested_variant=''
   local source_name='local'
@@ -357,11 +371,21 @@ main() {
     case "$1" in
       -u|--use)
         (( $# >= 2 )) || { error "Missing value for $1"; usage "${synopsis}"; return 2; }
+        # The predicate returns the result of the regex match.
+        # shellcheck disable=SC2310
+        if ! valid_release_version "$2"; then
+          error "Invalid $1 value: '$2'. Expected a release version (see --help)."
+          return 2
+        fi
         requested_version="$2"
         shift 2
         ;;
       --variant)
         (( $# >= 2 )) || { error "Missing value for $1"; usage "${synopsis}"; return 2; }
+        if [[ $2 != full && $2 != header ]]; then
+          error "Invalid --variant value: '$2'. Expected full or header."
+          return 2
+        fi
         requested_variant="$2"
         shift 2
         ;;
@@ -393,14 +417,6 @@ main() {
     usage "${synopsis}"
     return 2
   fi
-
-  case "${requested_variant}" in
-    ''|full|header) ;;
-    *)
-      error "Invalid --variant value: ${requested_variant}. Expected full or header."
-      return 2
-      ;;
-  esac
 
   require_command awk
   require_command bash

@@ -210,6 +210,17 @@ When `-u/--use` is set, the script downloads release assets and verifies their `
 before updating any target files. This option is required when the updater itself runs from
 standard input or via `bash -c` because it has no directory to search for local OBB files.
 
+For official releases, `--use` accepts three dot-separated decimal numbers with an optional lowercase
+`v` prefix (for example, `1.3.0` or `v1.3.0`). Like the installer, the updater accepts leading zeros
+for compatibility with older tags. New official release tags created by `scripts/release` require
+the `v` prefix and disallow leading zeros.
+
+With a custom `OBB_RELEASE_BASE_URL` or `OBB_REPO`, `--use` also accepts prerelease and build suffixes
+such as `1.3.0-rc.1+build.2`, following the template generator's tag format (dot-separated identifiers
+of ASCII letters, digits and hyphens). The updater adds the `v` prefix when omitted.
+Both `--use` (including `-u`) and `--variant` require valid, nonempty values whenever provided.
+Invalid values fail with exit status 2 before downloading or updating any files.
+
 If a target file has no OBB markers, it is skipped with a warning. Symbolic links are rejected.
 Pass the actual target file to update it.
 

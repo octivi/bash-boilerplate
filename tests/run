@@ -763,6 +763,55 @@ test_invalid_marker_variants() {
   done
 }
 
+test_invalid_update_options() {
+  local tmp='' base_url='' option='' value='' status=0 staging_entries=''
+  local -a options=() invalid_values=()
+  make_tmp_dir tmp
+  mkdir -- "${tmp}/bin" "${tmp}/staging"
+  cat <<'EOF' > "${tmp}/bin/curl"
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${CURL_LOG}"
+exit 99
+EOF
+  chmod +x "${tmp}/bin/curl"
+  printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' > "${tmp}/header.original"
+  printf '%s\n' '# >>> OBB:BEGIN variant=full' OLD '# <<< OBB:END' > "${tmp}/full.original"
+  cp -- "${tmp}/header.original" "${tmp}/header.sh"
+  cp -- "${tmp}/full.original" "${tmp}/full.sh"
+
+  for base_url in '' "file://${tmp}"; do
+    for option in -u --use --variant; do
+      invalid_values=('' --help -- -u --use --variant $' \t\n')
+      if [[ ${option} == --variant ]]; then
+        invalid_values+=(auto unknown fuller)
+      else
+        invalid_values+=(latest V1.3.0 v1.3 v1.3.0.1 v1.3.0/../v1.2.0 'v1.3.0?x' 'v1.3.0#x' $'v1.3.0\n'
+          v1.3.0- v1.3.0+ v1.3.0-rc..1 v1.3.0+build. 'v1.3.0%2fother')
+        if [[ -z ${base_url} ]]; then
+          invalid_values+=(v1.3.0-rc.1 v1.3.0+build.1)
+        fi
+      fi
+      for value in missing "${invalid_values[@]}"; do
+        options=("${option}")
+        [[ ${value} == missing ]] || options+=("${value}")
+        status=0
+        PATH="${tmp}/bin:${PATH}" CURL_LOG="${tmp}/curl.log" TMPDIR="${tmp}/staging" \
+          OBB_REPO=octivi/bash-boilerplate OBB_RELEASE_BASE_URL="${base_url}" \
+          "${UPDATE_OBB}" "${tmp}/header.sh" "${tmp}/full.sh" "${options[@]}" \
+          > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+        [[ ${status} == 2 ]] || fail "${option} '${value}' returned ${status}"
+        [[ ! -s ${tmp}/stdout ]] || fail "${option} '${value}' produced stdout"
+        assert_file_contains "${tmp}/stderr" "${option}"
+        [[ ! -e ${tmp}/curl.log ]] || fail "${option} '${value}' started a download"
+        staging_entries=$(ls -A -- "${tmp}/staging")
+        [[ -z ${staging_entries} ]] || fail "${option} '${value}' left temporary files"
+        cmp -s -- "${tmp}/header.original" "${tmp}/header.sh" || fail "${option} changed header target"
+        cmp -s -- "${tmp}/full.original" "${tmp}/full.sh" || fail "${option} changed full target"
+      done
+    done
+  done
+}
+
 test_target_names_with_dashes_and_spaces() {
   local tmp='' file=''
   make_tmp_dir tmp
@@ -1194,6 +1243,7 @@ test_release_assets_from_local_file_url() {
   local release_root=''
   local release_tag='v9.9.9'
   local release_dir=''
+  local version='' tag=''
   local asset=''
   local other_asset=''
   local manifest=''
@@ -1234,6 +1284,20 @@ EOF
   assert_file_contains "${header_target}" "# >>> OBB:BEGIN variant=header source=github version=v9.9.9"
   assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=v9.9.9"
   assert_str_contains "${CAPTURED_OUTPUT}" "SUMMARY total=2 updated=2 skipped=0 failed=0"
+
+  for version in 1.3.0 v1.3.0 01.03.00 v1.3.0-rc.1 v1.3.0+build.2 1.3.0-rc.1+build.2 v1.3.0-rc.1+build.2; do
+    tag="v${version#v}"
+    if [[ ! -d ${release_root}/${tag} ]]; then
+      cp -R -- "${release_dir}" "${release_root}/${tag}"
+    fi
+    cp -- "${tmp}/header.original" "${header_target}"
+    cp -- "${tmp}/full.original" "${full_target}"
+    run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" --use "${version}" "${header_target}" "${full_target}"
+    assert_equal "${CAPTURED_STATUS}" 0
+    assert_file_contains "${header_target}" "# >>> OBB:BEGIN variant=header source=github version=${tag}"
+    assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=${tag}"
+    assert_str_contains "${CAPTURED_OUTPUT}" "SUMMARY total=2 updated=2 skipped=0 failed=0"
+  done
 
   cp "${tmp}/full.original" "${full_target}"
   run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" bash -s -- -u 9.9.9 "${full_target}" < "${UPDATE_OBB}"
@@ -1527,6 +1591,7 @@ main() {
   run_test "cli_variant_overrides_marker_variant" test_cli_variant_overrides_marker_variant
   run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails
   run_test "invalid_marker_variants" test_invalid_marker_variants
+  run_test "invalid_update_options" test_invalid_update_options
   run_test "target_names_with_dashes_and_spaces" test_target_names_with_dashes_and_spaces
   run_test "file_without_markers_is_skipped" test_file_without_markers_is_skipped
   run_test "orphan_end_marker_fails" test_orphan_end_marker_fails
