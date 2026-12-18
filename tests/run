@@ -419,6 +419,58 @@ EOF
   done
 }
 
+test_update_comparison_error() {
+  local tmp=''
+  local status=0
+  local real_cmp=''
+  local cmp_status=''
+  local actual=''
+  make_tmp_dir tmp
+  mkdir "${tmp}/bin" "${tmp}/targets" "${tmp}/staging"
+  local failed="${tmp}/targets/failed.sh"
+  local changed="${tmp}/targets/changed.sh"
+  local identical="${tmp}/targets/identical.sh"
+  printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' > "${tmp}/original"
+  cp "${tmp}/original" "${identical}"
+  "${UPDATE_OBB}" "${identical}" > /dev/null
+  cp -p "${identical}" "${tmp}/expected"
+
+  cat <<'EOF' > "${tmp}/bin/cmp"
+#!/usr/bin/env bash
+if [[ ${@: -2:1} == "${FAIL_TARGET}" ]]; then
+  exit "${CMP_STATUS}"
+fi
+exec "${REAL_CMP}" "$@"
+EOF
+  chmod +x "${tmp}/bin/cmp"
+  real_cmp="$(command -v cmp)"
+
+  for cmp_status in 2 42; do
+    cp "${tmp}/original" "${failed}"
+    cp "${tmp}/original" "${changed}"
+    chmod 751 "${failed}"
+    status=0
+    PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" FAIL_TARGET="${failed}" \
+      CMP_STATUS="${cmp_status}" REAL_CMP="${real_cmp}" \
+      "${UPDATE_OBB}" "${failed}" "${identical}" "${changed}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+    assert_equal "${status}" 1
+    assert_file_contains "${tmp}/stderr" "Cannot compare file: ${failed} (cmp status ${cmp_status})"
+    assert_file_not_contains "${tmp}/stdout" "${failed}"
+    assert_file_contains "${tmp}/stderr" "SKIPPED ${identical} (already up to date)"
+    assert_file_contains "${tmp}/stdout" "UPDATED ${changed}"
+    assert_file_contains "${tmp}/stdout" 'SUMMARY total=3 updated=1 skipped=1 failed=1'
+    cmp -s "${failed}" "${tmp}/original" || fail "Comparison error changed target"
+    cmp -s "${identical}" "${tmp}/expected" || fail "Identical target changed"
+    cmp -s "${changed}" "${tmp}/expected" || fail "Different target was not updated"
+    actual="$(stat -c '%a' "${failed}")"
+    assert_equal "${actual}" 751
+    actual="$(ls -A "${tmp}/targets")"
+    assert_equal "${actual}" $'changed.sh\nfailed.sh\nidentical.sh'
+    actual="$(ls -A "${tmp}/staging")"
+    assert_equal "${actual}" ''
+  done
+}
+
 test_updates_multiple_blocks_with_mixed_variants() {
   local tmp=''
   local file=''
@@ -877,6 +929,7 @@ main() {
   run_test "updates_single_header_block" test_updates_single_header_block
   run_test "update_preserves_file_and_link" test_update_preserves_file_and_link
   run_test "update_write_failure_and_signal" test_update_write_failure_and_signal
+  run_test "update_comparison_error" test_update_comparison_error
   run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
   run_test "cli_variant_overrides_marker_variant" test_cli_variant_overrides_marker_variant
   run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails

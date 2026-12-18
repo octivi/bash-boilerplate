@@ -159,6 +159,7 @@ process_marked_blocks() {
   local source_full_file="$5"
   local source_header_file="$6"
 
+  local cmp_status=0
   local line=''
   local line_ending=''
   local line_number=0
@@ -263,9 +264,15 @@ process_marked_blocks() {
     return 5
   fi
 
-  if cmp -s -- "${target}" "${tmp_out}"; then
-    return 3
-  fi
+  cmp -s -- "${target}" "${tmp_out}" || cmp_status=$?
+  case "${cmp_status}" in
+    0) return 3 ;;
+    1) ;;
+    *)
+      error "Cannot compare file: ${target} (cmp status ${cmp_status})"
+      return 5
+      ;;
+  esac
 
   # Preserve mode (including ACLs), ownership and extended attributes before renaming.
   if ! cp --attributes-only --preserve=mode,ownership,xattr -- "${target}" "${tmp_out}" ||

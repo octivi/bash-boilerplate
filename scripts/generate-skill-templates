@@ -51,12 +51,26 @@ stamp_templates() {
   sed -E -i.bak "s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${version}/" "$@"
 }
 
-# A difference is an expected result, handled by each caller.
+# Only a genuine difference may be handled by the caller.
+compare_template() {
+  local template="$1"
+  local destination="${template_dir}/${template##*/}"
+  local status=0
+  cmp -s -- "${template}" "${destination}" || status=$?
+  case "${status}" in
+    0|1) return "${status}" ;;
+    *) fail 2 "Cannot compare skill template: ${destination} (cmp status ${status})" ;;
+  esac
+}
+
 templates_match() {
-  local template
+  local template status=0
   for template in "$@"; do
-    cmp -s -- "${template}" "${template_dir}/${template##*/}" || return 1
+    # compare_template exits explicitly on comparison errors.
+    # shellcheck disable=SC2310
+    compare_template "${template}" || status=1
   done
+  return "${status}"
 }
 
 main() {
@@ -106,10 +120,16 @@ main() {
     return
   fi
 
+  # Compare every template before replacing any of them.
+  local -a changed=()
   for template in "${generated[@]}"; do
-    if ! cmp -s -- "${template}" "${template_dir}/${template##*/}"; then
-      mv -- "${template}" "${template_dir}/${template##*/}"
+    # shellcheck disable=SC2310
+    if ! compare_template "${template}"; then
+      changed+=("${template}")
     fi
+  done
+  for template in "${changed[@]}"; do
+    mv -- "${template}" "${template_dir}/${template##*/}"
   done
   printf 'Generated skill templates.\n'
 }
