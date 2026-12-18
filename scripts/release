@@ -5,7 +5,7 @@
 #
 # Prepare an OBB release and push its commit and annotated tag together.
 
-# >>> OBB:BEGIN variant=header source=local version=local
+# >>> OBB:BEGIN variant=header source=github version=v1.3.0
 ################################################################################
 # Octivi Bash Boilerplate (OBB) Header
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
