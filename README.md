@@ -173,6 +173,16 @@ Run `cat ./your-script | bash -s -- --help` to try the example through a pipe.
 the optional fallback text to stderr. If no fallback was supplied, it reports that help is
 unavailable and returns 1.
 
+`print`, `error`, `warning`, `ok`, `header` and the message passed to `die` join multiple
+arguments with a single space, regardless of the caller's `IFS`. Each argument is printed
+literally, including backslashes and percent signs. Actual newlines inside an argument are
+preserved. The logging functions also print piped input literally, one message per input line.
+
+This changes previous behavior where backslash escapes were interpreted and argument separation
+could depend on `IFS`. To produce a newline intentionally, pass an actual newline, for example
+`print $'first\nsecond'`, or format the message with `printf` first. The ANSI colors used by
+`error`, `warning` and `ok` continue to work with `NO_COLOR` and `FORCE_COLOR`.
+
 To pin the inserted block to a specific release:
 
 ```bash

@@ -270,13 +270,14 @@ test_logging_pipelines() (
       other_stream=stdout
     fi
 
-    for scenario in terminated unterminated solo whitespace empty failure arguments; do
+    for scenario in terminated unterminated solo whitespace literal empty failure arguments; do
       expected_status=0
       case "${scenario}" in
         terminated) input=$'first\nsecond\n'; lines=(first second) ;;
         unterminated) input=$'first\nsecond'; lines=(first second) ;;
         solo) input=solo; lines=(solo) ;;
         whitespace) input=$'\tfirst\t\n\n second \n'; lines=($'\tfirst\t' '' ' second ') ;;
+        literal) input=$'dir\\cache\nback\\nslash 100%\n'; lines=('dir\cache' 'back\nslash 100%') ;;
         empty) input=''; lines=() ;;
         failure) input=$'first\nsecond\n'; lines=(first second); expected_status=73 ;;
         arguments) input=$'ignored\n'; lines=(direct) ;;
@@ -324,6 +325,70 @@ test_logging_pipelines() (
       [[ ${status} == "${expected_status}" ]] || fail "${logger}: ${scenario} status ${status}, expected ${expected_status}"
       diff -u "${tmp}/expected" "${tmp}/${stream}" || fail "${logger}: ${scenario} output"
       [[ ! -s "${tmp}/${other_stream}" ]] || fail "${logger}: ${scenario} unexpected output on ${other_stream}"
+    done
+  done
+)
+
+test_logging_literal_arguments() (
+  local tmp='' logger mode stream other_stream status prefix reset expected
+  local -a args=('dir\cache' 'literal\n' '100%' '' $'real\nnewline' 'two words')
+  local message=$'dir\\cache literal\\n 100%  real\nnewline two words'
+  TMP_DIRS=()
+  make_tmp_dir tmp
+  trap cleanup EXIT
+
+  # shellcheck disable=SC2329
+  now() { printf 'TIME'; }
+  for mode in no_color force_color; do
+    export NO_COLOR=1
+    unset FORCE_COLOR
+    if [[ ${mode} == force_color ]]; then
+      export FORCE_COLOR=1
+    fi
+    for logger in print error warning ok header die_error die_success; do
+      stream=stdout
+      other_stream=stderr
+      status=0
+      prefix='' reset=''
+      case "${logger}" in
+        error|die_error) prefix='ERROR: ' ;;
+        warning) prefix='WARN: ' ;;
+        ok) prefix='OK: ' ;;
+        *) ;;
+      esac
+      case "${logger}" in
+        error|warning|die_error) stream=stderr; other_stream=stdout ;;
+        *) ;;
+      esac
+      if [[ ${mode} == force_color ]]; then
+        case "${logger}" in
+          error|die_error) prefix=$'\x1b[0;31m'"${prefix}"; reset=$'\x1b[0m' ;;
+          warning) prefix=$'\x1b[0;33m'"${prefix}"; reset=$'\x1b[0m' ;;
+          ok) prefix=$'\x1b[0;32m'"${prefix}"; reset=$'\x1b[0m' ;;
+          *) ;;
+        esac
+      fi
+      if [[ ${logger} == header ]]; then
+        printf 'TIME ##########\nTIME # %s\nTIME ##########\n' "${message}" > "${tmp}/expected"
+      else
+        printf 'TIME %s%s%s\n' "${prefix}" "${message}" "${reset}" > "${tmp}/expected"
+      fi
+
+      case "${logger}" in
+        die_error)
+          (die 42 "${args[@]}") > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+          expected=42 ;;
+        die_success)
+          (die 0 "${args[@]}") > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+          expected=0 ;;
+        *)
+          "${logger}" "${args[@]}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+          expected=0 ;;
+      esac
+      assert_equal "${status}" "${expected}"
+      diff -u "${tmp}/expected" "${tmp}/${stream}" || fail "${logger}: ${mode} output"
+      [[ ! -s "${tmp}/${other_stream}" ]] || fail "${logger}: ${mode} unexpected output on ${other_stream}"
+      assert_equal "${IFS}" $'\n\t'
     done
   done
 )
@@ -1264,6 +1329,7 @@ main() {
   run_test "header_from_stdin" test_header_from_stdin
   run_test "full_entrypoint" test_full_entrypoint
   run_test "logging_pipelines" test_logging_pipelines
+  run_test "logging_literal_arguments" test_logging_literal_arguments
   run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
   run_test "help_shows_variant_values" test_help_shows_variant_values
   run_test "updates_single_header_block" test_updates_single_header_block

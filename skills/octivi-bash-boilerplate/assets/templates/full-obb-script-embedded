@@ -201,7 +201,7 @@ function __read_stdin_lines() {
 # Outputs: timestamp and message
 ################################################################################
 function print() {
-  local timestamp=''
+  local timestamp='' IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines print
     return
@@ -209,7 +209,7 @@ function print() {
   # now returns the status of its single printf command.
   # shellcheck disable=SC2310,SC2311
   timestamp="$(now)" || return
-  printf '%s %b\n' "${timestamp}" "$*"
+  printf '%s %s\n' "${timestamp}" "$*"
 }
 
 ################################################################################
@@ -221,6 +221,7 @@ function print() {
 # Outputs: message
 ################################################################################
 function error() {
+  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines error
     return
@@ -237,6 +238,7 @@ function error() {
 # Outputs: message
 ################################################################################
 function warning() {
+  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines warning
     return
@@ -253,6 +255,7 @@ function warning() {
 # Outputs: message
 ################################################################################
 function ok() {
+  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines ok
     return
@@ -273,7 +276,7 @@ function header() {
     __read_stdin_lines header
     return
   fi
-  local status=0
+  local status=0 IFS=' '
   # Preserve write failures even when subsequent lines succeed.
   # shellcheck disable=SC2310
   print "##########" || status=$?
@@ -345,7 +348,7 @@ function die() {
   if (( $# > 0 )) && [[ $1 =~ ^[0-9]+$ ]]; then ret="$1"; shift; fi
 
   # Still at least one argument, use all of them as a message
-  if (( $# > 0 )); then if (( ret != 0 )); then error "$*"; else print "$*"; fi; fi
+  if (( $# > 0 )); then if (( ret != 0 )); then error "$@"; else print "$@"; fi; fi
   exit "${ret}"
 }
 
