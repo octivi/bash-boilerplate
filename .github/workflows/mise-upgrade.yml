@@ -1,0 +1,56 @@
+---
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+#
+# Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
+#
+# https://docs.github.com/en/actions/concepts/workflows-and-actions/workflows
+
+# Be sure to enable "Allow GitHub Actions to create and approve pull requests" in
+# the repository settings under "Actions" -> "General".
+
+name: Upgrade mise tools & create a PR
+
+'on':
+  schedule:
+    - cron: 0 6 * * 1 # Monday, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mise-upgrade
+  cancel-in-progress: false
+
+jobs:
+  mise-upgrade:
+    name: Upgrade mise tools
+    runs-on: ubuntu-slim
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+
+      - name: Install tools using mise
+        uses: jdx/mise-action@v5
+
+      - name: Upgrade mise tools
+        run: mise upgrade --bump --no-global
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: mise-upgrade
+          delete-branch: true
+          commit-message: 'chore: upgrade mise tools'
+          title: Upgrade mise tools
+          body: |
+            Automated upgrade of mise tools.
+          add-paths: mise.toml
+          labels: |
+            automation
+            maintenance

@@ -282,6 +282,12 @@ The [Tests workflow](.github/workflows/tests.yml) checks template freshness on b
 pull requests. If the templates are out of date, the check fails with the regeneration command.
 On release tags, it also checks that the template version matches the tag.
 
+## Dependency updates
+
+Development tools (Prettier, ShellCheck and yamllint) are pinned in `mise.toml`.
+The [mise-upgrade workflow](.github/workflows/mise-upgrade.yml) checks for updates weekly
+and opens a pull request with updated pins. Dependabot checks GitHub Actions weekly.
+
 ## Releasing
 
 Release tags must use the stable `vX.Y.Z` format, with non-negative integers and no leading zeros
