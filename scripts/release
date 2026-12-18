@@ -3,6 +3,9 @@
 # SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
 # SPDX-License-Identifier: MIT
 #
+# Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
+#
 # Prepare an OBB release and push its commit and annotated tag together.
 
 # >>> OBB:BEGIN variant=header source=github version=v1.3.0
