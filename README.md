@@ -249,6 +249,20 @@ docker run -it --rm -v "$PWD":/work -w /work bash:3.2 bash
 - [ShellCheck](https://www.shellcheck.net/)
 - [Shellharden](https://github.com/anordal/shellharden)
 
+## Updating skill templates
+
+When changing the OBB sources or updater, regenerate the skill templates locally and include the
+updated templates in the same commit.
+
+```bash
+./scripts/generate-skill-templates
+./tests/validate-skills
+```
+
+The [Tests workflow](.github/workflows/tests.yml) checks template freshness on branch pushes and
+pull requests. If the templates are out of date, the check fails with the regeneration command.
+On release tags, it also checks that the template version matches the tag.
+
 ## Releasing
 
 Start on `main` with the commits you want to release. Add a dated entry at the top of

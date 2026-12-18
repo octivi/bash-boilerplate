@@ -35,10 +35,12 @@ Copy exactly one template:
 cp skills/octivi-bash-boilerplate/assets/templates/<header-only-script|full-obb-script-source|full-obb-script-embedded> ./script.sh
 ```
 
-Template payloads are generated from root OBB sources by release tooling:
+When changing the root OBB sources or updater, regenerate the template payloads and commit the
+updated templates with the changes. CI checks that the templates are current.
 
 ```bash
-scripts/generate-skill-templates
+./scripts/generate-skill-templates
+./tests/validate-skills
 ```
 
 ## 4. Implement Logic Outside Markers

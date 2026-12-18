@@ -114,8 +114,12 @@ main() {
   fi
 
   if (( check )); then
+    local regenerate_command='./scripts/generate-skill-templates'
+    if [[ -n ${version} ]]; then
+      regenerate_command+=" --version ${version}"
+    fi
     # shellcheck disable=SC2310
-    templates_match "${generated[@]}" || fail 1 "Skill templates are out of date. Regenerate them for the current sources and release tag."
+    templates_match "${generated[@]}" || fail 1 "Skill templates are out of date. Run ${regenerate_command} from the repository root and commit the updated templates."
     printf 'Skill templates are up to date.\n'
     return
   fi

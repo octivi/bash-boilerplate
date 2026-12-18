@@ -36,7 +36,6 @@ source "${__my_dir}/../octivi-bash-boilerplate"
 
 readonly SKILL_ROOT="${__my_dir}/../skills/octivi-bash-boilerplate"
 readonly GENERATE_TEMPLATES="${__my_dir}/../scripts/generate-skill-templates"
-readonly GENERATE_WORKFLOW="${__my_dir}/../.github/workflows/generate-skill-templates.yml"
 readonly TEMPLATE_DIR="${SKILL_ROOT}/assets/templates"
 readonly ROOT_OBB="${__my_dir}/../octivi-bash-boilerplate"
 readonly ROOT_OBB_HEADER="${__my_dir}/../octivi-bash-boilerplate-header"
@@ -150,22 +149,44 @@ test_generator_script_header_marker() {
   assert_file_not_contains "${GENERATE_TEMPLATES}" "# <<< OBB:BEGIN"
 }
 
-test_generate_workflow_wiring() {
-  assert_file_contains "${GENERATE_WORKFLOW}" "name: Generate Skill Templates"
-  assert_file_contains "${GENERATE_WORKFLOW}" "run: ./scripts/generate-skill-templates"
-  assert_file_contains "${GENERATE_WORKFLOW}" "run: ./tests/validate-skills"
-  assert_file_contains "${GENERATE_WORKFLOW}" "- octivi-bash-boilerplate"
-  assert_file_contains "${GENERATE_WORKFLOW}" "- octivi-bash-boilerplate-header"
-  assert_file_contains "${GENERATE_WORKFLOW}" "- octivi-bash-boilerplate-update"
-  assert_file_contains "${GENERATE_WORKFLOW}" "git add skills/octivi-bash-boilerplate/assets/templates"
-}
-
 test_generated_assets_are_up_to_date() {
   local -a options=(--check)
   if [[ -n ${EXPECTED_TEMPLATE_VERSION:-} ]]; then
     options+=(--version "${EXPECTED_TEMPLATE_VERSION}")
   fi
   "${GENERATE_TEMPLATES}" "${options[@]}"
+}
+
+test_source_changes_require_regeneration() {
+  local tmp='' source='' template='' status=0
+  make_tmp_dir tmp
+  local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
+  local generator="${tmp}/scripts/generate-skill-templates"
+  mkdir -p "${tmp}/scripts" "${templates}"
+  cp "${GENERATE_TEMPLATES}" "${generator}"
+  cp "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${tmp}/"
+  cp -p "${TEMPLATE_DIR}/"* "${templates}/"
+  cp -a "${templates}" "${tmp}/original"
+
+  for source in "${ROOT_OBB}" "${ROOT_OBB_HEADER}"; do
+    printf '\n# Test source change\n' >> "${tmp}/${source##*/}"
+    status=0
+    "${generator}" --check > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
+    assert_equal "${status}" 1
+    assert_file_contains "${tmp}/stderr" 'Run ./scripts/generate-skill-templates from the repository root'
+    assert_file_not_contains "${tmp}/stdout" 'Skill templates are up to date.'
+    for template in "${templates}/"*; do
+      cmp -s "${template}" "${tmp}/original/${template##*/}" || fail "Check changed ${template}"
+    done
+
+    run_and_capture "${generator}"
+    assert_equal "${CAPTURED_STATUS}" 0
+    run_and_capture "${generator}" --check
+    assert_equal "${CAPTURED_STATUS}" 0
+    # Restore the baseline before testing the other source independently.
+    cp "${source}" "${tmp}/"
+    cp -p "${tmp}/original/"* "${templates}/"
+  done
 }
 
 test_generator_comparison_error() {
@@ -224,6 +245,7 @@ EOF
   run_and_capture "${generator}" --check --version v9.9.8
   assert_equal "${CAPTURED_STATUS}" 1
   assert_str_contains "${CAPTURED_OUTPUT}" 'Skill templates are out of date.'
+  assert_str_contains "${CAPTURED_OUTPUT}" 'Run ./scripts/generate-skill-templates --version v9.9.8 from the repository root'
   run_and_capture "${generator}" --version v9.9.8
   assert_equal "${CAPTURED_STATUS}" 0
   run_and_capture "${generator}" --check --version v9.9.8
@@ -328,9 +350,9 @@ main() {
   run_test "marker_prefix_consistency" test_marker_prefix_consistency
   run_test "generator_script_header_marker" test_generator_script_header_marker
   run_test "marker_sanity_across_skill_sources" test_marker_sanity_across_skill_sources
-  run_test "generate_workflow_wiring" test_generate_workflow_wiring
   run_test "no_vendored_runtime_assets" test_no_vendored_runtime_assets
   run_test "generated_assets_are_up_to_date" test_generated_assets_are_up_to_date
+  run_test "source_changes_require_regeneration" test_source_changes_require_regeneration
   run_test "generator_comparison_error" test_generator_comparison_error
   run_test "templates_are_ready_and_runnable" test_templates_are_ready_and_runnable
   run_test "no_hardcoded_system_paths_in_skill_guidance" test_no_hardcoded_system_paths_in_skill_guidance
