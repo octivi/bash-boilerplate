@@ -191,7 +191,15 @@ When `-u/--use` is set, the script downloads release assets and verifies their `
 before updating any target files. This option is required when the updater itself runs from
 standard input or via `bash -c` because it has no directory to search for local OBB files.
 
-If a target file has no OBB markers, it is skipped with a warning.
+If a target file has no OBB markers, it is skipped with a warning. Symbolic links are rejected.
+Pass the actual target file to update it.
+
+The updater stages changed files in their destination directory and replaces them atomically.
+It preserves the file mode (including ACLs), owner, group and extended attributes, and fails if
+these cannot be preserved. Changed files have new timestamps and inodes. Other hard links still
+refer to the original inode. Content outside the marked blocks is preserved byte for byte,
+including a missing final newline. The destination directory must permit creating and renaming
+files.
 
 The updater writes explicit markers around embedded blocks:
 

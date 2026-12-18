@@ -8,6 +8,7 @@
 #/ Usage: octivi-bash-boilerplate-update [OPTIONS] <file> [file...]
 #/
 #/ Update inlined Octivi Bash Boilerplate blocks in one or more files.
+#/ Symbolic links are rejected. Changed files are replaced atomically.
 #/
 #/ Options:
 #/   -u, --use VERSION         Use release assets from version (e.g. 1.1.1 or v1.1.1)
@@ -45,6 +46,7 @@ IFS=$'\n\t'
 readonly __repo="${OBB_REPO:-octivi/bash-boilerplate}"
 readonly __release_base_default="https://github.com/${__repo}/releases/download"
 tmp_dir=''
+tmp_out=''
 
 download_asset() {
   local url="$1"
@@ -157,21 +159,45 @@ process_marked_blocks() {
   local source_full_file="$5"
   local source_header_file="$6"
 
-  local tmp_out=''
   local line=''
+  local line_ending=''
+  local line_number=0
+  local outside_start=1
+  local target_dir=''
+  local target_metadata=''
+  local output_metadata=''
   local in_block=0
   local block_count=0
   local marker_variant=''
   local chosen_variant=''
   local source_file=''
 
-  tmp_out="$(mktemp "${tmp_dir}/marked-out.XXXXXX")" || return 5
-
   # Handle file and block errors explicitly so the caller can continue with other targets.
-  # shellcheck disable=SC2310
-  while IFS= read -r line || [[ -n ${line} ]]; do
+  # The target is only read here; all writes go to the separate staging file.
+  # shellcheck disable=SC2310,SC2094
+  while true; do
+    line_ending=$'\n'
+    if ! IFS= read -r line; then
+      line_ending=''
+      [[ -n ${line} ]] || break
+    fi
+    line_number=$((line_number + 1))
     if (( in_block == 0 )); then
       if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|\ ) ]]; then
+        if (( block_count == 0 )); then
+          target_dir="$(dirname -- "${target}")" || return 5
+          if ! tmp_out="$(mktemp -- "${target_dir}/.obb-update.XXXXXX")"; then
+            error "Cannot create temporary file for ${target}"
+            return 5
+          fi
+        fi
+        # Copy unchanged ranges directly, preserving all bytes including NULs.
+        if (( outside_start < line_number )); then
+          if ! sed -n "${outside_start},$((line_number - 1))p" -- "${target}" >> "${tmp_out}"; then
+            error "Cannot copy unchanged content from ${target}"
+            return 5
+          fi
+        fi
         in_block=1
         block_count=$((block_count + 1))
         if [[ ${line} =~ variant=(full|header) ]]; then
@@ -185,7 +211,6 @@ process_marked_blocks() {
         return 1
       fi
 
-      printf "%s\n" "${line}" >> "${tmp_out}" || return 5
       continue
     fi
 
@@ -204,11 +229,12 @@ process_marked_blocks() {
           ;;
       esac
 
-      if ! build_block "${chosen_variant}" "${source_name}" "${source_version}" "${source_file}" >> "${tmp_out}"; then
+      if ! build_block "${chosen_variant}" "${source_name}" "${source_version}" "${source_file}" "${line_ending}" >> "${tmp_out}"; then
         error "Cannot build OBB block #${block_count} for ${target}"
         return 5
       fi
       in_block=0
+      outside_start=$((line_number + 1))
       marker_variant=''
       continue
     fi
@@ -232,15 +258,29 @@ process_marked_blocks() {
     return 4
   fi
 
-  if ! chmod --reference="${target}" "${tmp_out}"; then
-    error "Cannot apply file mode from ${target}"
+  if ! sed -n "${outside_start},\$p" -- "${target}" >> "${tmp_out}"; then
+    error "Cannot copy unchanged content from ${target}"
     return 5
   fi
-  if cmp -s "${target}" "${tmp_out}"; then
+
+  if cmp -s -- "${target}" "${tmp_out}"; then
     return 3
   fi
 
-  if ! mv "${tmp_out}" "${target}"; then
+  # Preserve mode (including ACLs), ownership and extended attributes before renaming.
+  if ! cp --attributes-only --preserve=mode,ownership,xattr -- "${target}" "${tmp_out}" ||
+    ! target_metadata="$(stat -c '%a:%u:%g' -- "${target}")" ||
+    ! output_metadata="$(stat -c '%a:%u:%g' -- "${tmp_out}")" ||
+    [[ ${target_metadata} != "${output_metadata}" ]]; then
+    error "Cannot preserve file metadata from ${target}"
+    return 5
+  fi
+
+  if [[ -L ${target} ]]; then
+    error "Symbolic links are not supported: ${target}"
+    return 5
+  fi
+  if ! mv -fT -- "${tmp_out}" "${target}"; then
     error "Cannot write updated content to ${target}"
     return 5
   fi
@@ -251,13 +291,22 @@ build_block() {
   local source_name="$2"
   local source_version="$3"
   local source_file="$4"
+  local line_ending="$5"
 
   printf "# >>> OBB:BEGIN variant=%s source=%s version=%s\n" "${variant}" "${source_name}" "${source_version}" || return
   cat "${source_file}" || return
-  printf "# <<< OBB:END\n"
+  printf "# <<< OBB:END%s" "${line_ending}"
+}
+
+cleanup_target() {
+  if [[ -n ${tmp_out} ]]; then
+    rm -f -- "${tmp_out}" || return
+    tmp_out=''
+  fi
 }
 
 cleanup() {
+  cleanup_target
   if [[ -n ${tmp_dir} && -d ${tmp_dir} ]]; then
     rm -rf "${tmp_dir}"
   fi
@@ -333,15 +382,19 @@ main() {
   require_command awk
   require_command bash
   require_command cat
-  require_command chmod
+  require_command cp
   require_command cmp
   require_command grep
   require_command mktemp
   require_command mv
   require_command sed
+  require_command stat
 
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name:-octivi-bash-boilerplate-update}.XXXXXX")"
   trap cleanup EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name:-octivi-bash-boilerplate-update}.XXXXXX")"
 
   if [[ -n ${requested_version} ]]; then
     require_command curl
@@ -378,6 +431,11 @@ main() {
   source_header_file="${tmp_dir}/header.payload"
 
   for target in "${targets[@]}"; do
+    if [[ -L ${target} ]]; then
+      error "Symbolic links are not supported: ${target}"
+      failed_count=$((failed_count + 1))
+      continue
+    fi
     if ! [[ -f "${target}" ]]; then
       error "File not found: ${target}"
       failed_count=$((failed_count + 1))
@@ -393,6 +451,7 @@ main() {
     # Inspect the per-file outcome before continuing with the next target.
     # shellcheck disable=SC2310
     process_marked_blocks "${target}" "${requested_variant}" "${source_name}" "${source_version}" "${source_full_file}" "${source_header_file}" || rc=$?
+    cleanup_target
     if (( rc == 0 )); then
       ok "UPDATED ${target} (mode=marked, source=${source_name}, version=${source_version})"
       updated_count=$((updated_count + 1))
