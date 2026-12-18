@@ -643,6 +643,59 @@ EOF
   assert_str_contains "${CAPTURED_OUTPUT}" "nested OBB BEGIN marker is not supported"
 }
 
+test_stable_release_tags() {
+  local tmp='' tag='' before='' after='' commit='' actual=''
+  local -a invalid_tags=(v01.02.03 v01.2.3 v1.02.3 v1.2.03 v1.2.3-rc.1
+    v1.2.3-rc.1+build.2 v1.2.3+build.2 1.2.3 V1.2.3 v1.2 v1.2.3.4 $'v1.2.3\n')
+  make_tmp_dir tmp
+  (
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    git init --quiet --initial-branch=main --bare "${tmp}/origin.git"
+    mkdir -- "${tmp}/checkout"
+    cd -- "${tmp}/checkout"
+    git init --quiet --initial-branch=main
+    git config user.name 'Release Test'
+    git config user.email 'release@example.invalid'
+    git remote add origin "${tmp}/origin.git"
+    cp -R -- "${__my_dir}/../scripts" "${__my_dir}/../skills" .
+    cp -- "${OBB_FULL_TEMPLATE}" "${OBB_HEADER_TEMPLATE}" "${UPDATE_OBB}" .
+    printf '# Changelog\n' > CHANGELOG.md
+    git add .
+    git commit --quiet -m 'Initial commit'
+    git push --quiet origin main
+    printf '# Changelog\n\n## [1.2.3] - 2026-12-18\n\n- Fix a bug.\n\n[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3\n' > CHANGELOG.md
+
+    before=$(git show-ref; git write-tree; git status --porcelain; git ls-remote origin)
+    for tag in "${invalid_tags[@]}"; do
+      run_and_capture ./scripts/release "${tag}"
+      assert_equal "${CAPTURED_STATUS}" 2
+      assert_str_contains "${CAPTURED_OUTPUT}" 'stable vX.Y.Z'
+      run_and_capture ./scripts/release --check-tag "${tag}"
+      assert_equal "${CAPTURED_STATUS}" 2
+      assert_str_contains "${CAPTURED_OUTPUT}" 'stable vX.Y.Z'
+    done
+    for tag in v0.0.0 v1.2.3 v10.20.30; do
+      run_and_capture ./scripts/release --check-tag "${tag}"
+      assert_equal "${CAPTURED_STATUS}" 0
+    done
+    after=$(git show-ref; git write-tree; git status --porcelain; git ls-remote origin)
+    assert_equal "${after}" "${before}"
+
+    run_and_capture ./scripts/release v1.2.3
+    assert_equal "${CAPTURED_STATUS}" 0
+    commit=$(git rev-parse HEAD)
+    actual=$(git cat-file -t v1.2.3)
+    assert_equal "${actual}" tag
+    actual=$(git rev-parse 'v1.2.3^{commit}')
+    assert_equal "${actual}" "${commit}"
+    actual=$(git --git-dir "${tmp}/origin.git" rev-parse main)
+    assert_equal "${actual}" "${commit}"
+    actual=$(git --git-dir "${tmp}/origin.git" rev-parse 'v1.2.3^{commit}')
+    assert_equal "${actual}" "${commit}"
+    ./scripts/generate-skill-templates --check --version v1.2.3
+  )
+}
+
 test_release_assets_from_local_file_url() {
   local tmp=''
   local release_root=''
@@ -983,6 +1036,7 @@ main() {
   run_test "orphan_end_marker_fails" test_orphan_end_marker_fails
   run_test "missing_end_marker_fails" test_missing_end_marker_fails
   run_test "nested_begin_marker_fails" test_nested_begin_marker_fails
+  run_test "stable_release_tags" test_stable_release_tags
   run_test "release_assets_from_local_file_url" test_release_assets_from_local_file_url
   run_test "invalid_update_sources" test_invalid_update_sources
   run_test "installer_from_local_file_url" test_installer_from_local_file_url

@@ -267,6 +267,9 @@ On release tags, it also checks that the template version matches the tag.
 
 ## Releasing
 
+Release tags must use the stable `vX.Y.Z` format, with non-negative integers and no leading zeros
+(for example, `v1.3.0` or `v0.1.0`). Prerelease and build metadata suffixes are rejected.
+
 Start on `main` with the commits you want to release. Add a dated entry at the top of
 [CHANGELOG.md](CHANGELOG.md) using the version without the `v` prefix. For tag `v1.4.0`, use
 `## [1.4.0] - YYYY-MM-DD`, replace `YYYY-MM-DD` with the release date, and add this link reference
@@ -289,9 +292,11 @@ commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and 
 the tag to `origin` atomically. If the push fails, resolve the Git error and rerun the same command
 to retry with the local tag.
 
-The tag push starts the [Release workflow](.github/workflows/release.yml). It runs the
+The tag push starts the [Release workflow](.github/workflows/release.yml). It validates the tag
+using the same rules as the release script, including for tags pushed manually. It runs the
 [Tests workflow](.github/workflows/tests.yml) on the tagged commit, including template validation,
-and publishes only if every check passes. The push to `main` can trigger its own checks in parallel.
+and generates the release notes after tag validation. Both jobs must succeed before it publishes
+the release. The push to `main` can trigger its own checks in parallel.
 
 Verify that the [GitHub release](https://github.com/octivi/bash-boilerplate/releases) includes the
 changelog notes, installation instructions, the `install` installer, and these three files,
