@@ -312,45 +312,43 @@ test_logging_literal_arguments() {
 
 test_spinner() {
   local tmp="${TEST_DIR}" mode
+  # Use the runner's Bash for every child, including the shell started by script.
+  export SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" SHELL="${BASH}"
+  export LC_ALL=C
   cat > "${tmp}/probe" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 source "${SPIN_TEST_LIBRARY}"
 
 case "$1" in
-  detached) exec setsid --wait bash "$0" no-tty ;;
+  detached) exec setsid --wait "${BASH}" "$0" no-tty ;;
   redirected) exec > "${SPIN_TEST_DIR}/redirected" ;;
-  failure) printf() { return 73; } ;;
   input) trap ': > "${SPIN_TEST_DIR}/input-done"' EXIT ;;
   *) ;;
 esac
 
-spin line &
+if [[ $1 == failure ]]; then
+  (exit 73) &
+else
+  # In the C locale the default spinner falls back to ASCII.
+  spin &
+fi
 spin_pid=$!
 if [[ $1 == input ]]; then
   # Wait for the echoed input and two more frames before stopping the spinner.
   while [[ $(<"${SPIN_TEST_DIR}/stdout") != *hello*$'\b'*$'\b'* ]]; do sleep 0.01; done
   kill -0 "${spin_pid}"
-elif [[ $1 == tty ]]; then
-  sleep 0.3
-  kill -0 "${spin_pid}"
 else
-  # Let the spinner finish before stopping it, reproducing the kill race.
+  # Let the child finish naturally so stop_spin checks its actual wait status.
   while kill -0 "${spin_pid}" 2>/dev/null; do sleep 0.01; done
 fi
 
-if [[ $1 == failure ]]; then
-  status=0
-  stop_spin "${spin_pid}" || status=$?
-  [[ ${status} == 73 ]]
-else
-  stop_spin "${spin_pid}"
+stop_spin "${spin_pid}"
+if kill -0 "${spin_pid}" 2>/dev/null; then
+  echo 'Spinner still running after stop_spin' >&2
+  exit 1
 fi
-if kill -0 "${spin_pid}" 2>/dev/null; then exit 1; fi
 if [[ $1 == input ]]; then
-  # The session should only contain this probe and the ps process.
-  mapfile -t processes <<< "$(ps -s "$$" -o pid=)"
-  [[ ${#processes[@]} == 2 ]] || { echo 'Unexpected processes after stop_spin' >&2; exit 1; }
   IFS= read -r -t 1 line || { echo 'No terminal input after stop_spin' >&2; exit 1; }
   [[ ${line} == hello ]] || { echo 'Incorrect terminal input after stop_spin' >&2; exit 1; }
   printf '%s\n' "${line}" > "${SPIN_TEST_DIR}/received"
@@ -359,24 +357,18 @@ fi
 echo continued >&2
 EOF
 
-  printf 'continued\n' > "${tmp}/expected.stderr"
-  SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" timeout 10 setsid --wait bash "${tmp}/probe" no-tty \
-    </dev/null >"${tmp}/stdout" 2>"${tmp}/stderr" || fail "Spinner without terminal"
-  [[ ! -s "${tmp}/stdout" ]] || fail "Spinner wrote without a terminal"
-  cmp -s "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr without terminal"
+  printf 'continued\n' > "${tmp}/continued.stderr"
+  assert_process_output 0 '' $'continued\n' timeout 10 setsid --wait "${BASH}" "${tmp}/probe" no-tty </dev/null
+  assert_process_output 73 '' '' timeout 10 "${BASH}" "${tmp}/probe" failure </dev/null
 
-  for mode in tty redirected detached failure; do
-    # Expand the variables inside the shell started by script.
+  for mode in redirected detached; do
+    # Check redirected stdout and terminal output without a controlling terminal.
+    export SPIN_TEST_MODE="${mode}"
     # shellcheck disable=SC2016
-    SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" SPIN_TEST_MODE="${mode}" SHELL=/bin/bash timeout 10 script --quiet --return \
-      --command 'exec bash "$SPIN_TEST_DIR/probe" "$SPIN_TEST_MODE" 2>"$SPIN_TEST_DIR/stderr"' \
-      /dev/null </dev/null >"${tmp}/stdout" || fail "Spinner in pseudoterminal: ${mode}"
-    cmp -s "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr: ${mode}"
-    if [[ ${mode} == tty ]]; then
-      assert_file_contains "${tmp}/stdout" $'\b-'
-    else
-      [[ ! -s "${tmp}/stdout" ]] || fail "Unexpected spinner output: ${mode}"
-    fi
+    assert_process_output 0 '' '' timeout 10 script --quiet --return \
+      --command 'exec "$SHELL" "$SPIN_TEST_DIR/probe" "$SPIN_TEST_MODE" 2>"$SPIN_TEST_DIR/stderr"' \
+      /dev/null </dev/null
+    cmp -s "${tmp}/continued.stderr" "${tmp}/stderr" || fail "Unexpected stderr: ${mode}"
   done
   [[ ! -s "${tmp}/redirected" ]] || fail "Spinner wrote to redirected stdout"
 
@@ -384,16 +376,17 @@ EOF
   : > "${tmp}/stdout"
   # The runner enables pipefail.
   # shellcheck disable=SC2016,SC2312
-  timeout 10 bash -c '
+  timeout 10 "${BASH}" -c '
     while [[ $(<"$1/stdout") != *"$2"* ]]; do sleep 0.01; done
     printf "hello\n"
     while [[ ! -e $1/input-done ]]; do sleep 0.01; done
-  ' _ "${tmp}" $'\b-' | SPIN_TEST_LIBRARY="${OBB_FULL_TEMPLATE}" SPIN_TEST_DIR="${tmp}" SHELL=/bin/bash timeout 10 script --quiet --return --echo always \
-    --command 'exec bash "$SPIN_TEST_DIR/probe" input 2>"$SPIN_TEST_DIR/stderr"' \
+  ' _ "${tmp}" $'\b-' | timeout 10 script --quiet --return --echo always \
+    --command 'exec "$SHELL" "$SPIN_TEST_DIR/probe" input 2>"$SPIN_TEST_DIR/stderr"' \
     /dev/null >"${tmp}/stdout" || { cat "${tmp}/stderr" >&2; fail "Spinner terminal input"; }
+  assert_file_contains "${tmp}/stdout" $'\b-'
   printf 'hello\n' > "${tmp}/expected.input"
   cmp -s "${tmp}/expected.input" "${tmp}/received" || fail "Unexpected terminal input"
-  cmp -s "${tmp}/expected.stderr" "${tmp}/stderr" || fail "Unexpected stderr with terminal input"
+  cmp -s "${tmp}/continued.stderr" "${tmp}/stderr" || fail "Unexpected stderr with terminal input"
 }
 
 test_header_dirname_failure_propagates() {

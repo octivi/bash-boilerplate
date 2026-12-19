@@ -200,9 +200,9 @@ function spin() {
 
   n=${#sp}
   { : </dev/tty; } 2>/dev/null || return 0
-  # Hold an empty private pipe open for reading and writing so it cannot reach
-  # EOF. Timed reads leave terminal input untouched and need no sleep process.
-  # The wait below checks the process substitution's exit status.
+  # The <> <(:) redirection holds an empty private pipe open for reading and writing.
+  # read -t waits on that pipe without reaching EOF or consuming terminal input.
+  # This avoids a sleep process per frame. wait checks the substitution's exit status.
   # shellcheck disable=SC2312
   {
     wait "$!" || return
