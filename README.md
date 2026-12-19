@@ -372,8 +372,8 @@ pull requests. If the templates are out of date, the check fails with the regene
 On release tags, it also checks that the template version matches the tag.
 The embedded-block check also compares the header and full library in repository scripts against
 the root sources and reports each outdated block. It only reads repository files and includes
-new Bash scripts in the checkout. When refreshing the blocks in `tests/run`, update only the
-header at the beginning of the file, since the later markers are test fixtures.
+new Bash scripts in the checkout. Test cases live in `tests/cases/`, so `tests/run` can be
+updated like any other script containing an OBB header.
 
 ## Dependency updates
 

@@ -41,66 +41,8 @@ readonly ROOT_OBB="${__my_dir}/../octivi-bash-boilerplate"
 readonly ROOT_OBB_HEADER="${__my_dir}/../octivi-bash-boilerplate-header"
 readonly ROOT_OBB_UPDATE="${__my_dir}/../octivi-bash-boilerplate-update"
 
-TMP_DIRS=()
-CAPTURED_OUTPUT=''
-CAPTURED_STATUS=0
-
-cleanup() {
-  local dir=''
-  for dir in "${TMP_DIRS[@]}"; do
-    [[ -n ${dir} ]] && rm -rf "${dir}"
-  done
-}
-
-trap cleanup EXIT
-
-fail() {
-  error "FAIL: $*"
-  exit 1
-}
-
-run_and_capture() {
-  local out=''
-  local status=0
-  set +e
-  out="$("$@" 2>&1)"
-  status=$?
-  set -e
-  CAPTURED_OUTPUT="${out}"
-  CAPTURED_STATUS=${status}
-}
-
-make_tmp_dir() {
-  local -n tmp_path="$1"
-  tmp_path="$(mktemp -d)" || fail "Cannot create a temporary directory"
-  TMP_DIRS+=("${tmp_path}")
-}
-
-assert_equal() {
-  local actual="$1"
-  local expected="$2"
-  [[ ${actual} == "${expected}" ]] || fail "Expected '${expected}', got '${actual}'"
-}
-
-assert_str_contains() {
-  local haystack="$1"
-  local expected="$2"
-  [[ ${haystack} == *"${expected}"* ]] || fail "Expected output to contain '${expected}'"
-}
-
-assert_file_contains() {
-  local file="$1"
-  local expected="$2"
-  grep -Fq -- "${expected}" "${file}" || fail "Expected '${expected}' in ${file}"
-}
-
-assert_file_not_contains() {
-  local file="$1"
-  local unexpected="$2"
-  if grep -Fq -- "${unexpected}" "${file}"; then
-    fail "Did not expect '${unexpected}' in ${file}"
-  fi
-}
+# shellcheck source-path=SCRIPTDIR source=lib/helpers.bash
+source "${__my_dir}/lib/helpers.bash"
 
 assert_markers_balanced() {
   local file="$1"
@@ -131,13 +73,6 @@ assert_markers_balanced() {
   esac
 }
 
-run_test() {
-  local name="$1"
-  shift
-  print "==> ${name}"
-  "$@"
-}
-
 test_marker_prefix_consistency() {
   assert_file_contains "${ROOT_OBB_UPDATE}" "# >>> OBB:BEGIN variant=header"
   assert_file_not_contains "${ROOT_OBB_UPDATE}" "# <<< OBB:BEGIN variant=header"
@@ -158,8 +93,7 @@ test_generated_assets_are_up_to_date() {
 }
 
 test_source_changes_require_regeneration() {
-  local tmp='' source='' template='' status=0
-  make_tmp_dir tmp
+  local tmp="${TEST_DIR}" source='' template='' status=0
   local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
   local generator="${tmp}/scripts/generate-skill-templates"
   mkdir -p "${tmp}/scripts" "${templates}"
@@ -180,9 +114,9 @@ test_source_changes_require_regeneration() {
     done
 
     run_and_capture "${generator}"
-    assert_equal "${CAPTURED_STATUS}" 0
+    assert_status 0
     run_and_capture "${generator}" --check
-    assert_equal "${CAPTURED_STATUS}" 0
+    assert_status 0
     # Restore the baseline before testing the other source independently.
     cp "${source}" "${tmp}/"
     cp -p "${tmp}/original/"* "${templates}/"
@@ -202,8 +136,7 @@ assert_embedded_check() {
 }
 
 test_embedded_copies() {
-  local tmp='' checkout file variant source expected_count
-  make_tmp_dir tmp
+  local tmp="${TEST_DIR}" checkout file variant source expected_count
   checkout="${tmp}/checkout"
   mkdir -- "${checkout}"
   cp -a -- "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${__my_dir}/../install" \
@@ -237,17 +170,13 @@ test_embedded_copies() {
     assert_embedded_check "${checkout}" "${tmp}" 1 "header=11 full=2 errors=${expected_count}"
     assert_file_not_contains "${tmp}/stderr" "${templates}/"
 
-    # Update the real blocks. The remaining markers in tests/run are fixtures.
-    sed -n '1,/^# <<< OBB:END$/p' "${checkout}/tests/run" > "${tmp}/run-header"
-    sed '1,/^# <<< OBB:END$/d' "${checkout}/tests/run" > "${tmp}/run-body"
-    targets=("${scripts[@]/#/${checkout}/}")
-    "${checkout}/octivi-bash-boilerplate-update" "${targets[@]}" "${tmp}/run-header" > /dev/null
-    cat "${tmp}/run-header" "${tmp}/run-body" > "${checkout}/tests/run"
+    # Update the real blocks, including the test runner.
+    targets=("${scripts[@]/#/${checkout}/}" "${checkout}/tests/run")
+    "${checkout}/octivi-bash-boilerplate-update" "${targets[@]}" > /dev/null
     assert_embedded_check "${checkout}" "${tmp}" 0 'header=11 full=2 errors=0'
   done
 
-  # A single edited copy and a missing header must both be reported, even
-  # though tests/run contains many other BEGIN/END markers.
+  # A single edited copy and a missing header must both be reported.
   cp -p "${checkout}/tests/run" "${tmp}/run"
   sed -i '0,/^# Octivi Bash Boilerplate (OBB) Header$/s//& (stale)/' "${checkout}/tests/run"
   assert_embedded_check "${checkout}" "${tmp}" 1 'header=11 full=2 errors=1'
@@ -290,14 +219,13 @@ test_embedded_copies() {
 }
 
 test_generator_comparison_error() {
-  local tmp=''
+  local tmp="${TEST_DIR}"
   local status=0
   local real_cmp=''
   local staging_entries=''
   local mode=''
   local template=''
   local -a options=()
-  make_tmp_dir tmp
   local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
   local generator="${tmp}/scripts/generate-skill-templates"
   mkdir -p "${tmp}/scripts" "${tmp}/bin" "${tmp}/staging" "${templates}"
@@ -341,19 +269,19 @@ EOF
   done
 
   run_and_capture "${generator}" --check --version v9.9.9
-  assert_equal "${CAPTURED_STATUS}" 0
+  assert_status 0
   run_and_capture "${generator}" --check --version v9.9.8
-  assert_equal "${CAPTURED_STATUS}" 1
-  assert_str_contains "${CAPTURED_OUTPUT}" 'Skill templates are out of date.'
-  assert_str_contains "${CAPTURED_OUTPUT}" 'Run ./scripts/generate-skill-templates --version v9.9.8 from the repository root'
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Skill templates are out of date.'
+  assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates --version v9.9.8 from the repository root'
   run_and_capture "${generator}" --version v9.9.8
-  assert_equal "${CAPTURED_STATUS}" 0
+  assert_status 0
   run_and_capture "${generator}" --check --version v9.9.8
-  assert_equal "${CAPTURED_STATUS}" 0
+  assert_status 0
 }
 
 test_templates_are_ready_and_runnable() {
-  local tmp=''
+  local tmp="${TEST_DIR}"
   local header=''
   local full_source=''
   local full_embedded=''
@@ -365,7 +293,6 @@ test_templates_are_ready_and_runnable() {
   assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=header source=local version="
   assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=full source=local version="
 
-  make_tmp_dir tmp
   header="${tmp}/header.sh"
   full_source="${tmp}/full-source.sh"
   full_embedded="${tmp}/full-embedded.sh"
@@ -386,34 +313,33 @@ test_templates_are_ready_and_runnable() {
   fi
 
   run_and_capture "${header}" -n "Alice"
-  assert_equal "${CAPTURED_STATUS}" "0"
-  assert_str_contains "${CAPTURED_OUTPUT}" "Hello Alice"
+  assert_status "0"
+  assert_str_contains "${CAPTURED_STDOUT}" "Hello Alice"
 
   out_file="${tmp}/full-source.out"
   run_and_capture env OBB_PATH="${ROOT_OBB}" "${full_source}" -o "${out_file}"
-  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_status "0"
   [[ -s "${out_file}" ]] || fail "Expected output file from full-source template"
 
   out_file="${tmp}/full-embedded.out"
   run_and_capture "${full_embedded}" -o "${out_file}"
-  assert_equal "${CAPTURED_STATUS}" "0"
+  assert_status "0"
   [[ -s "${out_file}" ]] || fail "Expected output file from full-embedded template"
 
   for script in "${full_source}" "${full_embedded}"; do
     out_file="${script}.stdin.out"
     run_and_capture env OBB_PATH="${ROOT_OBB}" bash -s -- -o "${out_file}" < "${script}"
-    assert_equal "${CAPTURED_STATUS}" "0"
+    assert_status "0"
     assert_file_contains "${out_file}" 'Generated by bash'
 
     run_and_capture env OBB_PATH="${ROOT_OBB}" bash -s -- -h < "${script}"
-    assert_equal "${CAPTURED_STATUS}" "0"
-    assert_str_contains "${CAPTURED_OUTPUT}" 'Usage: bash -s -- -o <output-path>'
+    assert_status "0"
+    assert_str_contains "${CAPTURED_STDERR}" 'Usage: bash -s -- -o <output-path>'
   done
 }
 
 test_full_template_output_paths() {
-  local tmp='' script='' status=0 output='' expected='' entries=''
-  make_tmp_dir tmp
+  local tmp="${TEST_DIR}" script='' status=0 output='' expected='' entries=''
   mkdir -- "${tmp}/bin" "${tmp}/staging"
 
   cat <<'EOF' > "${tmp}/bin/mv"
@@ -521,7 +447,10 @@ main() {
   require_command cp || die 2 "Cannot find cp"
   require_command find || die 2 "Cannot find find"
   require_command grep || die 2 "Cannot find grep"
+  require_command mktemp || die 2 "Cannot find mktemp"
   [[ -x "${GENERATE_TEMPLATES}" ]] || die 2 "Cannot execute ${GENERATE_TEMPLATES}"
+
+  init_tests
 
   run_test "marker_prefix_consistency" test_marker_prefix_consistency
   run_test "generator_script_header_marker" test_generator_script_header_marker
