@@ -412,8 +412,11 @@ markers and records those updates together with any pending changelog changes in
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
 the tag to `origin` atomically. If committing, tagging or pushing fails, resolve the Git error and
 rerun the same command. The script accepts pending generated updates for that tag and reuses an
-existing release commit or annotated tag when possible. Other changes to the README or templates
-must be committed or set aside first.
+existing release commit or annotated tag when possible. Retry with an existing tag from a clean
+working tree with matching release commit subject, README examples and template versions. When
+retrying after a failed commit, template changes must consist only of version stamps applied to
+current templates from `HEAD`. Other changes to the README or templates must be committed or set
+aside first.
 
 The tag push starts the [Release workflow](.github/workflows/release.yml). It runs the
 [Tests workflow](.github/workflows/tests.yml) on the tagged commit, including template validation,

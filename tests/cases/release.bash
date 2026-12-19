@@ -10,6 +10,7 @@
 
 init_release_test_repository() {
   local root="$1"
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   mkdir -p -- "${root}/checkout"
   git init --quiet --initial-branch=main --bare "${root}/origin.git"
   cd -- "${root}/checkout"
@@ -39,13 +40,14 @@ test_stable_release_tags() {
   local -a invalid_tags=(v01.02.03 v01.2.3 v1.02.3 v1.2.03 v1.2.3-rc.1
     v1.2.3-rc.1+build.2 v1.2.3+build.2 1.2.3 V1.2.3 v1.2 v1.2.3.4 $'v1.2.3\n')
   (
-    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
     init_release_test_repository "${tmp}"
     before=$(set -e; release_repository_state)
+    run_and_capture ./scripts/release --help
+    assert_status 0
+    assert_str_contains "${CAPTURED_STDOUT}" 'push main and its annotated tag'
+    run_and_capture ./scripts/release --help v1.2.3
+    assert_status 2
     for tag in "${invalid_tags[@]}"; do
-      run_and_capture ./scripts/release "${tag}"
-      assert_status 2
-      assert_str_contains "${CAPTURED_STDERR}" 'stable vX.Y.Z'
       run_and_capture ./scripts/release --check-tag "${tag}"
       assert_status 2
       assert_str_contains "${CAPTURED_STDERR}" 'stable vX.Y.Z'
@@ -53,6 +55,9 @@ test_stable_release_tags() {
       assert_status 2
       assert_str_contains "${CAPTURED_STDERR}" 'stable vX.Y.Z'
     done
+    run_and_capture ./scripts/release v1.2.3-rc.1
+    assert_status 2
+    assert_str_contains "${CAPTURED_STDERR}" 'stable vX.Y.Z'
     for tag in v0.0.0 v1.2.3 v10.20.30; do
       run_and_capture ./scripts/release --check-tag "${tag}"
       assert_status 0
@@ -63,16 +68,12 @@ test_stable_release_tags() {
 }
 
 test_invalid_release_changelogs() {
-  local tmp="${TEST_DIR}" entry='' previous='' reference='' invalid_case='' before='' actual='' option='' notes='' links='' status=''
-  local -a args=()
+  local tmp="${TEST_DIR}" entry='' previous='' reference='' invalid_case='' before='' actual='' notes='' links=''
   entry=$'## [1.2.3] - 2026-12-18\n\n- Fix a bug.\n'
   previous=$'## [1.2.2] - 2026-12-17\n\n- Previous release.\n'
   reference='[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3'
   (
-    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
     init_release_test_repository "${tmp}"
-    printf '# Changelog\n\n%s\n%s\n' "${entry}" "${reference}" > CHANGELOG.md
-    git add CHANGELOG.md
     for invalid_case in missing-entry duplicate-entry duplicate-alternate-heading wrong-first-entry \
       missing-date malformed-date invalid-calendar-date empty-notes only-heading-and-reference \
       duplicate-tab-heading duplicate-indented-heading wrong-first-heading-format \
@@ -112,247 +113,339 @@ test_invalid_release_changelogs() {
         rm -- CHANGELOG.md
       fi
       before=$(set -e; release_repository_state)
-      for option in check release; do
-        args=(v1.2.3)
-        if [[ ${option} == check ]]; then
-          args=(--check-changelog v1.2.3)
-        fi
-        status=0
-        ./scripts/release "${args[@]}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-        [[ ${status} -eq 1 ]] || fail "Expected release validation to fail: ${invalid_case} (${option})"
-        [[ ! -s ${tmp}/stdout ]] || fail "Unexpected stdout: ${invalid_case} (${option})"
-        assert_file_contains "${tmp}/stderr" 'CHANGELOG.md'
-        actual=$(set -e; release_repository_state)
-        assert_equal "${actual}" "${before}"
-        [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
-      done
+      run_and_capture ./scripts/release --check-changelog v1.2.3
+      assert_status 1
+      assert_equal "${CAPTURED_STDOUT}" ''
+      assert_str_contains "${CAPTURED_STDERR}" 'CHANGELOG.md'
+      actual=$(set -e; release_repository_state)
+      assert_equal "${actual}" "${before}"
+      # Exercise the full release once for each validation failure, with no staged notes.
+      case "${invalid_case}" in
+        duplicate-entry) assert_release_refused 'exactly one entry' ;;
+        wrong-first-entry) assert_release_refused 'must start with' ;;
+        invalid-calendar-date) assert_release_refused 'Invalid release date' ;;
+        only-comment) assert_release_refused 'has no release notes' ;;
+        wrong-reference) assert_release_refused 'link reference' ;;
+        missing-file) assert_release_refused 'must be a regular file' ;;
+        *) ;;
+      esac
     done
   )
 }
 
+prepare_release_fixture() {
+  init_release_test_repository "$1"
+  cat > CHANGELOG.md <<'NOTES'
+# Changelog
+
+## [1.2.3] - 2026-12-18
+
+### Fixed
+
+<!-- Internal note
+## [1.2.3]
+-->
+- <!-- Issue context -->Fix a bug.<!-- More context -->
+
+## [1.2.2] - 2026-12-17
+
+- Previous release.
+
+[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3
+[1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2
+NOTES
+  # Keep the expected release contents outside the working tree.
+  cp -- CHANGELOG.md "$1/expected-changelog"
+  sed -e '/^release_tag=/s/=.*/=v1.2.3/' \
+    -e '/^    release_tag:/s/: .*/: v1.2.3/' \
+    -e '/^# >>> OBB:BEGIN variant=full source=github version=/s/version=.*/version=v1.2.3/' \
+    README.md > "$1/expected-readme"
+}
+
+assert_release_refused() {
+  local before actual message
+  before=$(set -e; release_repository_state)
+  run_and_capture ./scripts/release v1.2.3
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
+  for message in "$@"; do
+    assert_str_contains "${CAPTURED_STDERR}" "${message}"
+  done
+  actual=$(set -e; release_repository_state)
+  assert_equal "${actual}" "${before}"
+  [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
+}
+
+assert_release_published() {
+  local root="$1" commit tag_object actual
+  run_and_capture ./scripts/release v1.2.3
+  assert_status 0
+  commit=$(git rev-parse HEAD)
+  tag_object=$(git rev-parse 'v1.2.3^{tag}')
+  actual=$(git rev-parse 'v1.2.3^{commit}')
+  assert_equal "${actual}" "${commit}"
+  actual=$(git --git-dir "${root}/origin.git" rev-parse main)
+  assert_equal "${actual}" "${commit}"
+  actual=$(git --git-dir "${root}/origin.git" rev-parse v1.2.3)
+  assert_equal "${actual}" "${tag_object}"
+  # pipefail also propagates a failed git show.
+  # shellcheck disable=SC2312
+  git show v1.2.3:CHANGELOG.md | cmp -s -- - "${root}/expected-changelog" || fail 'Published changelog differs'
+  # shellcheck disable=SC2312
+  git show v1.2.3:README.md | cmp -s -- - "${root}/expected-readme" || fail 'Published README differs'
+  ./scripts/generate-skill-templates --check --version v1.2.3
+  actual=$(git status --porcelain --untracked-files=all)
+  assert_equal "${actual}" ''
+}
+
 test_valid_release_changelog() {
-  local tmp="${TEST_DIR}" mode='' commit='' before='' actual='' tag_object='' readme_expected='' original_head='' status=''
-  local entry=$'# Changelog\n\n## [1.2.3] - 2026-12-18\n\n### Fixed\n\n<!-- Internal note\n## [1.2.3]\n-->\n- <!-- Issue context -->Fix a bug.<!-- More context -->\n\n## [1.2.2] - 2026-12-17\n\n- Previous release.\n\n[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3\n[1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2\n'
-  for mode in unstaged staged committed partially-staged pending-readme retry-commit retry-tag retry-push; do
-    (
-      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-      init_release_test_repository "${tmp}/${mode}"
-      original_head=$(git rev-parse HEAD)
-      printf '%s' "${entry}" > CHANGELOG.md
-      readme_expected=$(sed -e '/^release_tag=/s/=.*/=v1.2.3/' \
-        -e '/^    release_tag:/s/: .*/: v1.2.3/' \
-        -e '/^# >>> OBB:BEGIN variant=full source=github version=/s/version=.*/version=v1.2.3/' README.md)
-      case "${mode}" in
-        unstaged | partially-staged) ;;
-        staged) git add CHANGELOG.md ;;
-        committed) git add CHANGELOG.md; git commit --quiet -m 'Prepare release notes' ;;
-        pending-readme)
-          # An unrelated README change must be rejected before stamping templates.
-          printf '\nUnrelated changes.\n' >> README.md
-          before=$(set -e; release_repository_state)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          assert_str_contains "${CAPTURED_STDERR}" README.md
-          actual=$(set -e; release_repository_state)
-          assert_equal "${actual}" "${before}"
-          # The exact generated update is safe to reuse.
-          printf '%s\n' "${readme_expected}" > README.md
-          git add README.md
-          before=$(set -e; release_repository_state)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          assert_str_contains "${CAPTURED_STDERR}" 'staged changes to README.md'
-          actual=$(set -e; release_repository_state)
-          assert_equal "${actual}" "${before}"
-          git restore --staged README.md
-          chmod +x README.md
-          before=$(set -e; release_repository_state)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          assert_str_contains "${CAPTURED_STDERR}" README.md
-          actual=$(set -e; release_repository_state)
-          assert_equal "${actual}" "${before}"
-          chmod -x README.md
-          ;;
-        retry-commit)
-          local template='skills/octivi-bash-boilerplate/assets/templates/header-only-script'
-          git add CHANGELOG.md
-          local original_index original_remote
-          original_index=$(git ls-files --stage)
-          original_remote=$(git ls-remote origin)
-          printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
-          chmod +x .git/hooks/pre-commit
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          actual=$(git rev-parse HEAD)
-          assert_equal "${actual}" "${original_head}"
-          actual=$(git ls-files --stage)
-          assert_equal "${actual}" "${original_index}"
-          actual=$(git ls-remote origin)
-          assert_equal "${actual}" "${original_remote}"
-          actual=$(cat CHANGELOG.md)
-          assert_equal "${actual}" "${entry%$'\n'}"
-          rm -- .git/hooks/pre-commit
-          cp -- "${template}" "${tmp}/generated-template"
-          printf '\n# User edit\n' >> "${template}"
-          before=$(set -e; release_repository_state)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          actual=$(set -e; release_repository_state)
-          assert_equal "${actual}" "${before}"
-          cp -- "${tmp}/generated-template" "${template}"
-          git add "${template}"
-          before=$(set -e; release_repository_state)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          actual=$(set -e; release_repository_state)
-          assert_equal "${actual}" "${before}"
-          git restore --staged "${template}"
-          # Also accept an interrupted generation with only some files stamped.
-          git restore --worktree "${template}"
-          ;;
-        retry-tag)
-          # An interrupted tag creation leaves the release commit on main.
-          git config tag.gpgSign true
-          git config gpg.program false
-          run_and_capture ./scripts/release v1.2.3
-          [[ ${CAPTURED_STATUS} != 0 ]] || fail "Tag creation unexpectedly succeeded"
-          commit=$(git rev-parse HEAD)
-          actual=$(git log -1 --format=%s)
-          assert_equal "${actual}" 'chore: release v1.2.3'
-          git config --unset tag.gpgSign
-          git config --unset gpg.program
-          git tag -a -m conflict v1.2.3 HEAD^
-          before=$(set -e; release_repository_state)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          actual=$(set -e; release_repository_state)
-          assert_equal "${actual}" "${before}"
-          git tag -d v1.2.3
-          ;;
-        retry-push)
-          printf '#!/bin/sh\nexit 1\n' > "${tmp}/${mode}/origin.git/hooks/pre-receive"
-          chmod +x "${tmp}/${mode}/origin.git/hooks/pre-receive"
-          before=$(git ls-remote origin)
-          run_and_capture ./scripts/release v1.2.3
-          assert_status 1
-          assert_str_contains "${CAPTURED_STDERR}" 'Push failed'
-          actual=$(git ls-remote origin)
-          assert_equal "${actual}" "${before}"
-          commit=$(git rev-parse HEAD)
-          tag_object=$(git rev-parse v1.2.3)
-          rm -- "${tmp}/${mode}/origin.git/hooks/pre-receive"
-          ;;
-        *) fail "Unknown release test mode: ${mode}" ;;
-      esac
-      if [[ ${mode} == partially-staged || ${mode} == retry-commit ]]; then
-        printf '%s' "${entry/Fix a bug./Staging-only text.}" > CHANGELOG.md
-        git add CHANGELOG.md
-        printf '%s' "${entry}" > CHANGELOG.md
-        actual=$(git status --short -- CHANGELOG.md)
-        assert_equal "${actual}" 'MM CHANGELOG.md'
-        git show :CHANGELOG.md > "${tmp}/staged-changelog"
-        cp -- CHANGELOG.md "${tmp}/working-changelog"
-        before=$(set -e; release_repository_state)
+  local root mode before actual
+  for mode in unstaged staged committed; do
+    root="${TEST_DIR}/${mode}"
+    prepare_release_fixture "${root}"
+    case "${mode}" in
+      unstaged) ;;
+      staged) git add CHANGELOG.md ;;
+      committed) git add CHANGELOG.md; git commit --quiet -m 'Prepare release notes' ;;
+      *) fail "Unknown changelog mode: ${mode}" ;;
+    esac
+    assert_release_published "${root}"
+  done
+  git checkout --quiet --detach v1.2.3
+  before=$(set -e; release_repository_state)
+  run_and_capture ./scripts/release --check-changelog v1.2.3
+  assert_status 0
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_equal "${CAPTURED_STDERR}" ''
+  actual=$(set -e; release_repository_state)
+  assert_equal "${actual}" "${before}"
+  assert_release_refused 'Check out main first'
+}
 
-        if [[ ${mode} == partially-staged ]]; then
-          local diff_layer real_git
-          real_git=$(command -v git)
-          mkdir -- "${tmp}/bin"
-          cat > "${tmp}/bin/git" <<'EOF'
+prepare_partial_changelog() {
+  local root="$1" actual
+  sed 's/Fix a bug./Staging-only text./' "${root}/expected-changelog" > CHANGELOG.md
+  git add CHANGELOG.md
+  cp -- "${root}/expected-changelog" CHANGELOG.md
+  actual=$(git status --short -- CHANGELOG.md)
+  assert_equal "${actual}" 'MM CHANGELOG.md'
+  git show :CHANGELOG.md > "${root}/staged-changelog"
+}
+
+assert_partial_changelog_refused() {
+  local root="$1"
+  assert_release_refused 'git diff --cached -- CHANGELOG.md' 'git diff -- CHANGELOG.md'
+  # pipefail also propagates a failed git show.
+  # shellcheck disable=SC2312
+  git show :CHANGELOG.md | cmp -s -- - "${root}/staged-changelog" || fail 'Staged changelog changed'
+  cmp -s -- CHANGELOG.md "${root}/expected-changelog" || fail 'Working changelog changed'
+}
+
+test_partially_staged_changelog() {
+  local root="${TEST_DIR}" original_head actual
+  prepare_release_fixture "${root}"
+  # Restore the worktree to the committed notes while keeping different staged notes.
+  git add CHANGELOG.md
+  git commit --quiet -m 'Prepare release notes'
+  original_head=$(git rev-parse HEAD)
+  prepare_partial_changelog "${root}"
+  assert_partial_changelog_refused "${root}"
+  git add CHANGELOG.md
+  assert_release_published "${root}"
+  actual=$(git rev-parse HEAD^)
+  assert_equal "${actual}" "${original_head}"
+}
+
+test_release_changelog_status_failure() {
+  local root="${TEST_DIR}" real_git before actual
+  prepare_release_fixture "${root}"
+  prepare_partial_changelog "${root}"
+  real_git=$(command -v git)
+  mkdir -- "${root}/bin"
+  cat > "${root}/bin/git" <<'MOCK'
 #!/usr/bin/env bash
-case "${FAIL_DIFF_LAYER}:$*" in
-  'staged:diff --cached --quiet -- CHANGELOG.md' | 'unstaged:diff --quiet -- CHANGELOG.md') exit 128 ;;
-esac
+if [[ "$*" == 'status --porcelain=v1 -- CHANGELOG.md' ]]; then
+  exit 128
+fi
 exec "${REAL_GIT}" "$@"
-EOF
-          chmod +x "${tmp}/bin/git"
-          for diff_layer in staged unstaged; do
-            status=0
-            PATH="${tmp}/bin:${PATH}" REAL_GIT="${real_git}" FAIL_DIFF_LAYER="${diff_layer}" \
-              ./scripts/release v1.2.3 > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-            assert_equal "${status}" 1
-            [[ ! -s ${tmp}/stdout ]] || fail 'Unexpected stdout after Git diff failure'
-            assert_file_contains "${tmp}/stderr" "Cannot check ${diff_layer} changes to CHANGELOG.md (Git exit 128)"
-            actual=$(set -e; release_repository_state)
-            assert_equal "${actual}" "${before}"
-            [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
-          done
-        fi
+MOCK
+  chmod +x "${root}/bin/git"
+  before=$(set -e; release_repository_state)
+  run_and_capture env PATH="${root}/bin:${PATH}" REAL_GIT="${real_git}" ./scripts/release v1.2.3
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot check changes to CHANGELOG.md (Git exit 128)'
+  actual=$(set -e; release_repository_state)
+  assert_equal "${actual}" "${before}"
+  # pipefail also propagates a failed git show.
+  # shellcheck disable=SC2312
+  git show :CHANGELOG.md | cmp -s -- - "${root}/staged-changelog" || fail 'Staged changelog changed'
+  cmp -s -- CHANGELOG.md "${root}/expected-changelog" || fail 'Working changelog changed'
+  [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
+}
 
-        status=0
-        ./scripts/release v1.2.3 > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-        assert_equal "${status}" 1
-        [[ ! -s ${tmp}/stdout ]] || fail 'Unexpected stdout for partially staged changelog'
-        assert_file_contains "${tmp}/stderr" 'git diff --cached -- CHANGELOG.md'
-        assert_file_contains "${tmp}/stderr" 'git diff -- CHANGELOG.md'
-        # The runner enables pipefail to propagate a failed git show.
-        # shellcheck disable=SC2312
-        git show :CHANGELOG.md | cmp -s -- - "${tmp}/staged-changelog" || fail 'Staged changelog changed'
-        cmp -s -- CHANGELOG.md "${tmp}/working-changelog" || fail 'Working changelog changed'
-        actual=$(set -e; release_repository_state)
-        assert_equal "${actual}" "${before}"
-        [[ ! -e .git/obb-release.lock ]] || fail 'Release lock was not removed'
+test_release_pending_readme() {
+  local root="${TEST_DIR}"
+  prepare_release_fixture "${root}"
+  printf '\nUnrelated changes.\n' >> README.md
+  assert_release_refused README.md
+  cp -- "${root}/expected-readme" README.md
+  git add README.md
+  assert_release_refused 'staged changes to README.md'
+  git restore --staged README.md
+  chmod +x README.md
+  assert_release_refused README.md
+  chmod -x README.md
+  assert_release_published "${root}"
+}
 
-        # Reconcile the two versions before retrying the release.
-        git add CHANGELOG.md
-      fi
-      before=$(set -e; release_repository_state)
-      run_and_capture ./scripts/release --check-changelog v1.2.3
-      assert_status 0
-      assert_equal "${CAPTURED_STDOUT}" ''
-      assert_equal "${CAPTURED_STDERR}" ''
-      actual=$(set -e; release_repository_state)
-      assert_equal "${actual}" "${before}"
+test_release_unrelated_changes() {
+  local root="${TEST_DIR}" before actual
+  prepare_release_fixture "${root}"
+  printf 'Unrelated file\n' > other.txt
+  assert_release_refused 'changes outside CHANGELOG.md' 'other.txt'
+  rm -- other.txt
+  mkdir .git/obb-release.lock
+  before=$(set -e; release_repository_state)
+  run_and_capture ./scripts/release v1.2.3
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot acquire the release lock at .git/obb-release.lock'
+  actual=$(set -e; release_repository_state)
+  assert_equal "${actual}" "${before}"
+  rmdir .git/obb-release.lock
+}
 
-      run_and_capture ./scripts/release v1.2.3
-      assert_status 0
-      if [[ ${mode} == retry-tag ]]; then
-        actual=$(git rev-parse HEAD)
-        assert_equal "${actual}" "${commit}"
-      fi
-      if [[ ${mode} == partially-staged || ${mode} == retry-commit ]]; then
-        actual=$(git rev-parse HEAD^)
-        assert_equal "${actual}" "${original_head}"
-      fi
-      if [[ ${mode} == retry-push ]]; then
-        actual=$(git rev-parse HEAD)
-        assert_equal "${actual}" "${commit}"
-        actual=$(git rev-parse v1.2.3)
-        assert_equal "${actual}" "${tag_object}"
-      fi
-      commit=$(git rev-parse HEAD)
-      actual=$(git cat-file -t v1.2.3)
-      assert_equal "${actual}" tag
-      actual=$(git rev-parse 'v1.2.3^{commit}')
-      assert_equal "${actual}" "${commit}"
-      actual=$(git --git-dir "${tmp}/${mode}/origin.git" rev-parse main)
-      assert_equal "${actual}" "${commit}"
-      actual=$(git --git-dir "${tmp}/${mode}/origin.git" rev-parse 'v1.2.3^{commit}')
-      assert_equal "${actual}" "${commit}"
-      actual=$(git show v1.2.3:CHANGELOG.md)
-      assert_equal "${actual}" "${entry%$'\n'}"
-      actual=$(git show v1.2.3:README.md)
-      assert_equal "${actual}" "${readme_expected}"
-      assert_file_contains README.md 'release_tag=v1.2.3'
-      assert_file_contains README.md '    release_tag: v1.2.3'
-      assert_file_contains README.md '# >>> OBB:BEGIN variant=full source=github version=v1.2.3'
-      ./scripts/generate-skill-templates --check --version v1.2.3
-      tag_object=$(git rev-parse v1.2.3)
-      actual=$(git --git-dir "${tmp}/${mode}/origin.git" rev-parse v1.2.3)
-      assert_equal "${actual}" "${tag_object}"
-      git checkout --quiet --detach v1.2.3
-      before=$(set -e; release_repository_state)
-      run_and_capture ./scripts/release --check-changelog v1.2.3
-      assert_status 0
-      actual=$(set -e; release_repository_state)
-      assert_equal "${actual}" "${before}"
-    )
+test_retry_after_rejected_commit() {
+  local root="${TEST_DIR}" original_head original_index original_remote actual
+  local template='skills/octivi-bash-boilerplate/assets/templates/header-only-script'
+  prepare_release_fixture "${root}"
+  git add CHANGELOG.md
+  original_head=$(git rev-parse HEAD)
+  original_index=$(git ls-files --stage)
+  original_remote=$(git ls-remote origin)
+  printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  run_and_capture ./scripts/release v1.2.3
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Commit failed. Resolve the Git error and rerun release v1.2.3 to retry.'
+  actual=$(git rev-parse HEAD)
+  assert_equal "${actual}" "${original_head}"
+  actual=$(git ls-files --stage)
+  assert_equal "${actual}" "${original_index}"
+  actual=$(git ls-remote origin)
+  assert_equal "${actual}" "${original_remote}"
+  cmp -s -- CHANGELOG.md "${root}/expected-changelog" || fail 'Changelog changed after failed commit'
+  rm -- .git/hooks/pre-commit
+
+  # Only version stamps may be carried forward from interrupted template generation.
+  cp -- "${template}" "${root}/generated-template"
+  printf '\n# User edit\n' >> "${template}"
+  assert_release_refused "${template}"
+  cp -- "${root}/generated-template" "${template}"
+  git add "${template}"
+  assert_release_refused 'staged changes to skill templates'
+  git restore --staged "${template}"
+  chmod +x "${template}"
+  assert_release_refused 'changes to skill templates'
+  chmod -x "${template}"
+  printf 'Untracked\n' > "${template%/*}/other.txt"
+  assert_release_refused 'other.txt'
+  rm -- "${template%/*}/other.txt"
+  # Restore one template in this test checkout to simulate a partially completed generation.
+  git restore --worktree "${template}"
+  prepare_partial_changelog "${root}"
+  assert_partial_changelog_refused "${root}"
+  git add CHANGELOG.md
+  assert_release_published "${root}"
+  actual=$(git rev-parse HEAD^)
+  assert_equal "${actual}" "${original_head}"
+}
+
+test_retry_after_failed_tag() {
+  local root="${TEST_DIR}" commit actual
+  prepare_release_fixture "${root}"
+  git config tag.gpgSign true
+  git config gpg.program false
+  run_and_capture ./scripts/release v1.2.3
+  [[ ${CAPTURED_STATUS} != 0 ]] || fail 'Tag creation unexpectedly succeeded'
+  commit=$(git rev-parse HEAD)
+  actual=$(git log -1 --format=%s)
+  assert_equal "${actual}" 'chore: release v1.2.3'
+  git config --unset tag.gpgSign
+  git config --unset gpg.program
+  git tag v1.2.3
+  assert_release_refused 'lightweight tag'
+  git tag -d v1.2.3
+  git tag -a -m conflict v1.2.3 HEAD^
+  assert_release_refused 'already points to a different commit'
+  git tag -d v1.2.3
+  assert_release_published "${root}"
+  actual=$(git rev-parse HEAD)
+  assert_equal "${actual}" "${commit}"
+}
+
+test_existing_tag_validation() {
+  local root scenario subject
+  for scenario in wrong-subject outdated-readme; do
+    root="${TEST_DIR}/${scenario}"
+    prepare_release_fixture "${root}"
+    ./scripts/generate-skill-templates --version v1.2.3
+    subject='chore: release v1.2.3'
+    if [[ ${scenario} == wrong-subject ]]; then
+      cp -- "${root}/expected-readme" README.md
+      subject='Prepare release notes'
+    fi
+    git add CHANGELOG.md README.md skills
+    git commit --quiet -m "${subject}"
+    git tag -a -m release v1.2.3
+    if [[ ${scenario} == wrong-subject ]]; then
+      assert_release_refused 'chore: release v1.2.3'
+    else
+      assert_release_refused 'README.md' 'outdated release examples'
+    fi
   done
 }
 
+test_retry_after_rejected_push() {
+  local root="${TEST_DIR}" before actual commit tag_object
+  prepare_release_fixture "${root}"
+  # Reject only the tag. Atomic push must also leave main unchanged.
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\n[ "$1" != refs/tags/v1.2.3 ]\n' > "${root}/origin.git/hooks/update"
+  chmod +x "${root}/origin.git/hooks/update"
+  before=$(git ls-remote origin)
+  run_and_capture ./scripts/release v1.2.3
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Push failed'
+  actual=$(git ls-remote origin)
+  assert_equal "${actual}" "${before}"
+  commit=$(git rev-parse HEAD)
+  tag_object=$(git rev-parse v1.2.3)
+  printf '\n- More notes.\n' >> CHANGELOG.md
+  assert_release_refused 'Release files have changed' 'CHANGELOG.md'
+  git restore --worktree CHANGELOG.md
+  rm -- "${root}/origin.git/hooks/update"
+  assert_release_published "${root}"
+  actual=$(git rev-parse HEAD)
+  assert_equal "${actual}" "${commit}"
+  actual=$(git rev-parse v1.2.3)
+  assert_equal "${actual}" "${tag_object}"
+  before=$(set -e; release_repository_state)
+  assert_release_published "${root}"
+  actual=$(set -e; release_repository_state)
+  assert_equal "${actual}" "${before}"
+}
+
 run_release_tests() {
-  run_test "stable_release_tags" test_stable_release_tags
-  run_test "invalid_release_changelogs" test_invalid_release_changelogs
-  run_test "valid_release_changelog" test_valid_release_changelog
+  run_test 'stable_release_tags' test_stable_release_tags
+  run_test 'invalid_release_changelogs' test_invalid_release_changelogs
+  run_test 'valid_release_changelog' test_valid_release_changelog
+  run_test 'partially_staged_changelog' test_partially_staged_changelog
+  run_test 'release_changelog_status_failure' test_release_changelog_status_failure
+  run_test 'release_pending_readme' test_release_pending_readme
+  run_test 'release_unrelated_changes' test_release_unrelated_changes
+  run_test 'retry_after_rejected_commit' test_retry_after_rejected_commit
+  run_test 'retry_after_failed_tag' test_retry_after_failed_tag
+  run_test 'existing_tag_validation' test_existing_tag_validation
+  run_test 'retry_after_rejected_push' test_retry_after_rejected_push
 }
