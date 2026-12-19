@@ -371,11 +371,14 @@ updated templates in the same commit.
 
 The [Tests workflow](.github/workflows/tests.yml) checks template freshness on branch pushes and
 pull requests. If the templates are out of date, the check fails with the regeneration command.
-On release tags, it also checks that the template version matches the tag.
-The embedded-block check also compares the header and full library in repository scripts against
-the root sources and reports each outdated block. It only reads repository files and includes
-new Bash scripts in the checkout. Test cases live in `tests/cases/`, so `tests/run` can be
-updated like any other script containing an OBB header.
+On release tags, `tests/validate-skills` also checks that the template version matches the tag.
+The embedded-block check verifies required headers and full blocks in repository scripts and
+templates against the root sources. It discovers new Bash scripts using the OBB convention of a
+header in the opening comment preamble and a full block at the end of the script, optionally
+followed by the template's `is_sourced` guard. Repository scripts use the `local` version, and
+`tests/validate-skills` checks template versions. The checker reads repository files without
+executing them and ignores documentation and data under `tests/fixtures/`. Test cases live in
+`tests/cases/`, so `tests/run` can be updated like any other script containing an OBB header.
 
 ## Dependency updates
 

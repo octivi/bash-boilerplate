@@ -44,46 +44,6 @@ readonly ROOT_OBB_UPDATE="${__my_dir}/../octivi-bash-boilerplate-update"
 # shellcheck source-path=SCRIPTDIR source=lib/helpers.bash
 source "${__my_dir}/lib/helpers.bash"
 
-assert_markers_balanced() {
-  local file="$1"
-  local rc=0
-
-  awk '
-    BEGIN { level=0 }
-    /^# >>> OBB:BEGIN($| )/ { level++; next }
-    /^# <<< OBB:END$/ {
-      level--
-      if (level < 0) {
-        exit 2
-      }
-      next
-    }
-    END {
-      if (level != 0) {
-        exit 3
-      }
-    }
-  ' "${file}" || rc=$?
-
-  case "${rc}" in
-    0) ;;
-    2) fail "Unmatched OBB END marker in ${file}" ;;
-    3) fail "Unmatched OBB BEGIN marker in ${file}" ;;
-    *) fail "Marker parsing failed for ${file}" ;;
-  esac
-}
-
-test_marker_prefix_consistency() {
-  assert_file_contains "${ROOT_OBB_UPDATE}" "# >>> OBB:BEGIN variant=header"
-  assert_file_not_contains "${ROOT_OBB_UPDATE}" "# <<< OBB:BEGIN variant=header"
-}
-
-test_generator_script_header_marker() {
-  assert_file_contains "${GENERATE_TEMPLATES}" "# >>> OBB:BEGIN variant=header"
-  assert_file_contains "${GENERATE_TEMPLATES}" "# <<< OBB:END"
-  assert_file_not_contains "${GENERATE_TEMPLATES}" "# <<< OBB:BEGIN"
-}
-
 test_generated_assets_are_up_to_date() {
   local -a options=(--check)
   if [[ -n ${EXPECTED_TEMPLATE_VERSION:-} ]]; then
@@ -123,99 +83,100 @@ test_source_changes_require_regeneration() {
   done
 }
 
+embedded_checkout_state() (
+  cd -- "$1"
+  # Record the index, changed file modes and contents of tracked and untracked files.
+  git ls-files --stage
+  git diff --summary
+  git ls-files -z --cached --others --exclude-standard | xargs -0 --no-run-if-empty sha256sum --
+)
+
 assert_embedded_check() {
-  local checkout="$1" tmp="$2" expected_status="$3" summary="$4" version="${5:-}"
-  local status=0
-  cp -a -- "${checkout}" "${tmp}/before"
-  EXPECTED_TEMPLATE_VERSION="${version}" "${checkout}/tests/check-embedded-obb" \
-    > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-  assert_equal "${status}" "${expected_status}"
-  assert_file_contains "${tmp}/stdout" "${summary}"
-  diff -r -- "${tmp}/before" "${checkout}" || fail 'Embedded block check changed the checkout'
-  rm -rf -- "${tmp}/before"
+  local checkout="$1" expected_status="$2" before actual expected after
+  shift 2
+  before=$(set -e; embedded_checkout_state "${checkout}")
+  run_and_capture "${checkout}/tests/check-embedded-obb"
+  assert_status "${expected_status}"
+  # Compare the complete list of paths and variants, independent of report order.
+  actual=$(sed -E 's/^ERROR: (.* \(variant=(header|full)\)):.*/\1/' <<< "${CAPTURED_STDERR}" | LC_ALL=C sort)
+  expected=$(printf '%s\n' "$@" | LC_ALL=C sort)
+  assert_equal "${actual}" "${expected}"
+  after=$(set -e; embedded_checkout_state "${checkout}")
+  assert_equal "${after}" "${before}"
 }
 
 test_embedded_copies() {
-  local tmp="${TEST_DIR}" checkout file variant source expected_count
-  checkout="${tmp}/checkout"
-  mkdir -- "${checkout}"
-  cp -a -- "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${__my_dir}/../install" \
-    "${__my_dir}/../scripts" "${__my_dir}" "${__my_dir}/../skills" "${checkout}/"
-  git -C "${checkout}" init --quiet
-
+  local checkout="${TEST_DIR}/checkout" file=''
   local templates='skills/octivi-bash-boilerplate/assets/templates'
   local -a scripts=(install octivi-bash-boilerplate-update scripts/generate-skill-templates
-    scripts/release tests/test_shell tests/test_yaml tests/validate-skills)
-  local -a header_files=("${scripts[@]}" tests/run "${templates}/header-only-script"
+    scripts/release tests/run tests/test_shell tests/test_yaml tests/validate-skills)
+  local -a header_files=("${scripts[@]}" "${templates}/header-only-script"
     "${templates}/full-obb-script-source" "${templates}/full-obb-script-embedded")
   local -a full_files=(octivi-bash-boilerplate-update "${templates}/full-obb-script-embedded")
-  local -a affected_files=() targets=()
+  local -a stale=() stale_scripts=()
 
-  assert_embedded_check "${checkout}" "${tmp}" 0 'header=11 full=2 errors=0'
-  [[ ! -s ${tmp}/stderr ]] || fail 'Unexpected diagnostics for current OBB blocks'
-  for variant in header full; do
-    case "${variant}" in
-      header) source=octivi-bash-boilerplate-header; affected_files=("${header_files[@]}"); expected_count=8 ;;
-      full) source=octivi-bash-boilerplate; affected_files=("${full_files[@]}"); expected_count=1 ;;
-      *) fail "Unknown variant: ${variant}" ;;
-    esac
-    printf '\n# Test %s source change\n' "${variant}" >> "${checkout}/${source}"
-    assert_embedded_check "${checkout}" "${tmp}" 1 "header=11 full=2 errors=${#affected_files[@]}"
-    for file in "${affected_files[@]}"; do
-      assert_file_contains "${tmp}/stderr" "${file} (variant=${variant}): Embedded block differs"
-    done
+  # Copy only the checker, its canonical inputs and the expected scripts into a small repository.
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  mkdir -- "${checkout}"
+  (cd -- "${__my_dir}/.." && cp -p --parents -- octivi-bash-boilerplate{,-header} \
+    tests/check-embedded-obb "${header_files[@]}" "${checkout}/")
+  git -C "${checkout}" init --quiet
+  git -C "${checkout}" add .
+  assert_embedded_check "${checkout}" 0
 
-    # Regenerating templates alone must still leave the stale repository copies.
-    "${checkout}/scripts/generate-skill-templates" > /dev/null
-    assert_embedded_check "${checkout}" "${tmp}" 1 "header=11 full=2 errors=${expected_count}"
-    assert_file_not_contains "${tmp}/stderr" "${templates}/"
-
-    # Update the real blocks, including the test runner.
-    targets=("${scripts[@]/#/${checkout}/}" "${checkout}/tests/run")
-    "${checkout}/octivi-bash-boilerplate-update" "${targets[@]}" > /dev/null
-    assert_embedded_check "${checkout}" "${tmp}" 0 'header=11 full=2 errors=0'
+  # A single check must report every stale copy of both canonical sources.
+  printf '\n# Test header source change\n' >> "${checkout}/octivi-bash-boilerplate-header"
+  printf '\n# Test full source change\n' >> "${checkout}/octivi-bash-boilerplate"
+  for file in "${header_files[@]}"; do
+    stale+=("${file} (variant=header)")
   done
+  for file in "${full_files[@]}"; do
+    stale+=("${file} (variant=full)")
+  done
+  assert_embedded_check "${checkout}" 1 "${stale[@]}"
 
-  # A single edited copy and a missing header must both be reported.
-  cp -p "${checkout}/tests/run" "${tmp}/run"
-  sed -i '0,/^# Octivi Bash Boilerplate (OBB) Header$/s//& (stale)/' "${checkout}/tests/run"
-  assert_embedded_check "${checkout}" "${tmp}" 1 'header=11 full=2 errors=1'
-  assert_file_contains "${tmp}/stderr" 'tests/run (variant=header): Embedded block differs'
-  {
-    sed -n '1,/^# >>> OBB:BEGIN /p' "${tmp}/run" | sed '$d'
-    sed '1,/^# <<< OBB:END$/d' "${tmp}/run"
-  } > "${checkout}/tests/run"
-  assert_embedded_check "${checkout}" "${tmp}" 1 'header=10 full=2 errors=1'
-  assert_file_contains "${tmp}/stderr" 'tests/run (variant=header): Missing or incomplete OBB block'
-  cp -p "${tmp}/run" "${checkout}/tests/run"
+  # Regeneration fixes the templates while ordinary repository scripts remain stale.
+  "${checkout}/scripts/generate-skill-templates" --version v9.9.9 > /dev/null
+  for file in "${scripts[@]}"; do
+    stale_scripts+=("${file} (variant=header)")
+  done
+  assert_embedded_check "${checkout}" 1 "${stale_scripts[@]}" 'octivi-bash-boilerplate-update (variant=full)'
+  git -C "${checkout}" restore --worktree -- octivi-bash-boilerplate{,-header} "${templates}"
 
-  cp -p "${checkout}/octivi-bash-boilerplate-update" "${tmp}/update"
-  sed -i '/^# >>> OBB:BEGIN variant=full /,/^# <<< OBB:END$/d' "${checkout}/octivi-bash-boilerplate-update"
-  assert_embedded_check "${checkout}" "${tmp}" 1 'header=11 full=1 errors=1'
-  assert_file_contains "${tmp}/stderr" 'octivi-bash-boilerplate-update (variant=full): Missing or incomplete OBB block'
-  cp -p "${tmp}/update" "${checkout}/octivi-bash-boilerplate-update"
+  # Known files must have their required blocks even if the opening marker disappears.
+  sed -i '/^# >>> OBB:BEGIN variant=header /,/^# <<< OBB:END$/d' "${checkout}/tests/run"
+  for file in "${full_files[@]}"; do
+    sed -i '/^# >>> OBB:BEGIN variant=full /,/^# <<< OBB:END$/d' "${checkout}/${file}"
+  done
+  assert_embedded_check "${checkout}" 1 'tests/run (variant=header)' \
+    'octivi-bash-boilerplate-update (variant=full)' "${templates}/full-obb-script-embedded (variant=full)"
+  assert_str_contains "${CAPTURED_STDERR}" 'Missing or incomplete OBB block'
+  git -C "${checkout}" restore --worktree -- tests/run "${full_files[@]}"
 
-  # Discover an additional full-embedded script, including its trailing guard.
-  # Marker-like text in a heredoc or documentation must not be checked.
+  # Discover an untracked embedded script with its trailing guard and ignore fixture markers.
   file='scripts/new script'
   cp -p "${checkout}/${templates}/full-obb-script-embedded" "${checkout}/${file}"
+  cp -p "${checkout}/${templates}/header-only-script" "${checkout}/tests/heredoc example"
+  # Sourced scripts can have a real OBB header without any shebang.
+  sed '1{/^#!/d;}' "${checkout}/${templates}/header-only-script" > "${checkout}/scripts/new sourced script"
+  # Repository scripts use local markers even on a release checkout.
+  sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1local/' \
+    "${checkout}/${file}" "${checkout}/tests/heredoc example" "${checkout}/scripts/new sourced script"
   printf '%s\n' '#!/usr/bin/env bash' "cat <<'EOF'" '# >>> OBB:BEGIN variant=full' \
-    'fixture' '# <<< OBB:END' 'EOF' > "${checkout}/tests/heredoc example"
-  printf '%s\n' '# Documentation' '```bash' '#!/usr/bin/env bash' '# >>> OBB:BEGIN variant=header' \
-    'example' '# <<< OBB:END' '```' > "${checkout}/example.md"
-  assert_embedded_check "${checkout}" "${tmp}" 0 'header=12 full=3 errors=0'
-  sed -i 's/^# Define colors and formatting$/& (stale)/' "${checkout}/${file}"
-  assert_embedded_check "${checkout}" "${tmp}" 1 'header=12 full=3 errors=1'
-  assert_file_contains "${tmp}/stderr" "${file} (variant=full): Embedded block differs"
-  cp -p "${checkout}/${templates}/full-obb-script-embedded" "${checkout}/${file}"
+    'fixture' '# <<< OBB:END' 'EOF' > "${checkout}/tests/wrapper"
+  printf '%s\n' "cat <<'EOF'" '# >>> OBB:BEGIN variant=full' \
+    'fixture' '# <<< OBB:END' 'EOF' >> "${checkout}/tests/heredoc example"
+  printf '%s\n' '#!/usr/bin/env bash' '# >>> OBB:BEGIN variant=header' > "${checkout}/example.md"
+  mkdir -- "${checkout}/tests/fixtures"
+  cp -- "${checkout}/example.md" "${checkout}/tests/fixtures/example.sh"
+  assert_embedded_check "${checkout}" 0
 
-  "${checkout}/scripts/generate-skill-templates" --version v9.9.9 > /dev/null
-  assert_embedded_check "${checkout}" "${tmp}" 0 'header=12 full=3 errors=0' v9.9.9
-  assert_embedded_check "${checkout}" "${tmp}" 0 'header=12 full=3 errors=0'
-  assert_embedded_check "${checkout}" "${tmp}" 1 'header=12 full=3 errors=4' v9.9.8
-  sed -i 's/^\(# >>> OBB:BEGIN variant=header source=local version=\)local$/\1v9.9.9/' "${checkout}/install"
-  assert_embedded_check "${checkout}" "${tmp}" 1 'header=12 full=3 errors=1' v9.9.9
-  assert_file_contains "${tmp}/stderr" 'install (variant=header): Embedded block differs'
+  # A changed marker and library payload in the new script are both detected.
+  sed -i -e 's/^\(# >>> OBB:BEGIN variant=header source=local version=\)local$/\1v9.9.9/' \
+    -e 's/^# Define colors and formatting$/& (stale)/' "${checkout}/${file}"
+  sed -i 's/^# >>> OBB:BEGIN variant=header /# <<< OBB:BEGIN variant=header /' "${checkout}/scripts/new sourced script"
+  assert_embedded_check "${checkout}" 1 "${file} (variant=header)" "${file} (variant=full)" \
+    'scripts/new sourced script (variant=header)'
 }
 
 test_generator_comparison_error() {
@@ -287,11 +248,6 @@ test_templates_are_ready_and_runnable() {
   local full_embedded=''
   local out_file=''
   local script=''
-
-  assert_file_contains "${TEMPLATE_DIR}/header-only-script" "# >>> OBB:BEGIN variant=header source=local version="
-  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-source" "# >>> OBB:BEGIN variant=header source=local version="
-  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=header source=local version="
-  assert_file_contains "${TEMPLATE_DIR}/full-obb-script-embedded" "# >>> OBB:BEGIN variant=full source=local version="
 
   header="${tmp}/header.sh"
   full_source="${tmp}/full-source.sh"
@@ -432,17 +388,6 @@ test_no_hardcoded_system_paths_in_skill_guidance() {
   fi
 }
 
-test_marker_sanity_across_skill_sources() {
-  local file=''
-  local files=''
-  files="$(grep -R -l -E "OBB:BEGIN|OBB:END" "${SKILL_ROOT}" "${ROOT_OBB_UPDATE}" "${ROOT_OBB}" "${ROOT_OBB_HEADER}" | sort)" \
-    || fail "Cannot list sources with OBB markers"
-  while IFS= read -r file; do
-    assert_file_not_contains "${file}" "# <<< OBB:BEGIN"
-    assert_markers_balanced "${file}"
-  done <<< "${files}"
-}
-
 main() {
   require_command cp || die 2 "Cannot find cp"
   require_command find || die 2 "Cannot find find"
@@ -452,9 +397,6 @@ main() {
 
   init_tests
 
-  run_test "marker_prefix_consistency" test_marker_prefix_consistency
-  run_test "generator_script_header_marker" test_generator_script_header_marker
-  run_test "marker_sanity_across_skill_sources" test_marker_sanity_across_skill_sources
   run_test "no_vendored_runtime_assets" test_no_vendored_runtime_assets
   run_test "generated_assets_are_up_to_date" test_generated_assets_are_up_to_date
   run_test "source_changes_require_regeneration" test_source_changes_require_regeneration
