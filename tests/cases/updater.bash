@@ -8,21 +8,14 @@
 # Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
 # Maintained by Octivi's DevOps team (https://octivi.com/devops)
 
-read_template_line() {
-  local file="$1"
-  local pattern="$2"
-  local line=''
-  line="$(grep -m1 -E "${pattern}" "${file}" || true)"
-  [[ -n ${line} ]] || fail "read_template_line: pattern '${pattern}' not found in ${file}"
-  printf "%s\n" "${line}"
-}
-
 test_help_shows_variant_values() {
   run_and_capture "${UPDATE_OBB}" --help
   assert_status "0"
   assert_str_contains "${CAPTURED_STDERR}" "--variant full|header"
   assert_str_not_contains "${CAPTURED_STDERR}" "--variant auto|full|header"
   assert_str_contains "${CAPTURED_STDERR}" 'e.g. v1.3.0'
+  assert_str_contains "${CAPTURED_STDERR}" 'text files without NUL bytes'
+  assert_str_contains "${CAPTURED_STDERR}" 'Edits made during an update can be lost.'
 
   run_and_capture bash -s -- --help < "${UPDATE_OBB}"
   assert_status "0"
@@ -36,9 +29,7 @@ test_help_shows_variant_values() {
 test_updates_single_header_block() {
   local tmp="${TEST_DIR}"
   local file=''
-  local header_signature=''
   file="${tmp}/single-header.sh"
-  header_signature="$(set -e; read_template_line "${OBB_HEADER_TEMPLATE}" '^# Octivi Bash Boilerplate \(OBB\) Header$')"
 
   printf '%s\n' '#!/usr/bin/env bash' \
     '# >>> OBB:BEGIN variant=header source=local version=old' OLD '# <<< OBB:END' > "${file}"
@@ -47,20 +38,20 @@ test_updates_single_header_block() {
   assert_status "0"
   assert_str_contains "${CAPTURED_STDOUT}" "UPDATED ${file}"
   assert_file_contains "${file}" "# >>> OBB:BEGIN variant=header source=local version=local"
-  assert_file_contains "${file}" "${header_signature}"
+  assert_file_contains "${file}" "# Octivi Bash Boilerplate (OBB) Header"
   assert_file_not_contains "${file}" "SPDX-License-Identifier:"
 }
 
 test_update_preserves_file_and_link() {
   local tmp="${TEST_DIR}"
   local metadata=''
-  local actual=''
+  local actual='' inode=''
   local status=0
   mkdir "${tmp}/staging" "${tmp}/targets"
   local file="${tmp}/targets/script.sh"
   local link="${tmp}/targets/link.sh"
 
-  printf 'prefix\t \000\n# >>> OBB:BEGIN variant=header\nOLD\n# <<< OBB:END\nlast line\t ' > "${file}"
+  printf 'prefix\t \\c 100%%\n# >>> OBB:BEGIN variant=header\nOLD\n# <<< OBB:END\nlast line\t ' > "${file}"
   chmod 751 "${file}"
   cp -p "${file}" "${tmp}/original"
   metadata="$(stat -c '%a:%u:%g' "${file}")"
@@ -81,7 +72,7 @@ test_update_preserves_file_and_link() {
   assert_status 0
   assert_str_contains "${CAPTURED_STDOUT}" "UPDATED ${file}"
   {
-    printf 'prefix\t \000\n# >>> OBB:BEGIN variant=header source=local version=local\n'
+    printf 'prefix\t \\c 100%%\n# >>> OBB:BEGIN variant=header source=local version=local\n'
     sed '/^# OBB:STRIP-BEGIN$/,/^# OBB:STRIP-END$/d' "${OBB_HEADER_TEMPLATE}"
     printf '# <<< OBB:END\nlast line\t '
   } > "${tmp}/expected"
@@ -100,9 +91,13 @@ test_update_preserves_file_and_link() {
   } > "${tmp}/expected"
   cmp -s "${file}" "${tmp}/expected" || fail "END marker newline changed"
 
+  inode=$(stat -c '%d:%i' -- "${file}")
   run_and_capture env TMPDIR="${tmp}/staging" "${UPDATE_OBB}" "${file}"
   assert_status 0
   assert_str_contains "${CAPTURED_STDERR}" 'already up to date'
+  actual=$(stat -c '%d:%i' -- "${file}")
+  assert_equal "${actual}" "${inode}"
+  cmp -s -- "${file}" "${tmp}/expected" || fail "Second update changed the file"
   actual="$(ls -A "${tmp}/targets")"
   assert_equal "${actual}" $'link.sh\nscript.sh'
   actual="$(ls -A "${tmp}/staging")"
@@ -162,154 +157,86 @@ EOF
 }
 
 test_update_comparison_error() {
-  local tmp="${TEST_DIR}"
-  local status=0
-  local real_cmp=''
-  local cmp_status=''
-  local actual=''
+  local tmp="${TEST_DIR}" real_cmp='' actual='' inode=''
   mkdir "${tmp}/bin" "${tmp}/targets" "${tmp}/staging"
   local failed="${tmp}/targets/failed.sh"
   local changed="${tmp}/targets/changed.sh"
   local identical="${tmp}/targets/identical.sh"
   printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' > "${tmp}/original"
+  cp "${tmp}/original" "${failed}"
+  cp "${tmp}/original" "${changed}"
   cp "${tmp}/original" "${identical}"
+  chmod 751 "${failed}"
   "${UPDATE_OBB}" "${identical}" > /dev/null
   cp -p "${identical}" "${tmp}/expected"
+  inode=$(stat -c '%d:%i' -- "${identical}")
 
+  # Fail only the comparison of the target and its staged replacement.
   cat <<'EOF' > "${tmp}/bin/cmp"
 #!/usr/bin/env bash
-if [[ ${@: -2:1} == "${FAIL_TARGET}" ]]; then
-  exit "${CMP_STATUS}"
+if [[ ${@: -2:1} == "${FAIL_TARGET}" && ${@: -1} == "${FAIL_TARGET%/*}/.obb-update."* ]]; then
+  exit 2
 fi
 exec "${REAL_CMP}" "$@"
 EOF
   chmod +x "${tmp}/bin/cmp"
   real_cmp="$(command -v cmp)"
 
-  for cmp_status in 2 42; do
-    cp "${tmp}/original" "${failed}"
-    cp "${tmp}/original" "${changed}"
-    chmod 751 "${failed}"
-    status=0
-    PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" FAIL_TARGET="${failed}" \
-      CMP_STATUS="${cmp_status}" REAL_CMP="${real_cmp}" \
-      "${UPDATE_OBB}" "${failed}" "${identical}" "${changed}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-    assert_equal "${status}" 1
-    assert_file_contains "${tmp}/stderr" "Cannot compare file: ${failed} (cmp status ${cmp_status})"
-    assert_file_not_contains "${tmp}/stdout" "${failed}"
-    assert_file_contains "${tmp}/stderr" "SKIPPED ${identical} (already up to date)"
-    assert_file_contains "${tmp}/stdout" "UPDATED ${changed}"
-    assert_file_contains "${tmp}/stdout" 'SUMMARY total=3 updated=1 skipped=1 failed=1'
-    cmp -s "${failed}" "${tmp}/original" || fail "Comparison error changed target"
-    cmp -s "${identical}" "${tmp}/expected" || fail "Identical target changed"
-    cmp -s "${changed}" "${tmp}/expected" || fail "Different target was not updated"
-    actual="$(stat -c '%a' "${failed}")"
-    assert_equal "${actual}" 751
-    actual="$(ls -A "${tmp}/targets")"
-    assert_equal "${actual}" $'changed.sh\nfailed.sh\nidentical.sh'
-    actual="$(ls -A "${tmp}/staging")"
-    assert_equal "${actual}" ''
-  done
-}
-
-test_update_target_conflict() {
-  local tmp="${TEST_DIR}" mode='' status=0 original_inode='' actual='' real_cmp=''
-  mkdir -- "${tmp}/bin" "${tmp}/targets" "${tmp}/staging"
-  local target="${tmp}/targets/conflict.sh"
-  local next="${tmp}/targets/next.sh"
-  printf '%s\n' prefix '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' suffix > "${tmp}/original"
-  cp -- "${tmp}/original" "${tmp}/expected"
-  "${UPDATE_OBB}" "${tmp}/expected" > /dev/null
-
-  # Intervene once after the output comparison, or during the final input comparison.
-  cat <<'EOF' > "${tmp}/bin/cmp"
-#!/usr/bin/env bash
-set -euo pipefail
-status=0
-"${REAL_CMP}" "$@" || status=$?
-if [[ ! -e ${CONFLICT_LOG} ]]; then
-  if [[ ${CONFLICT_MODE} == late-edit ]]; then
-    [[ ${@: -2:1} == "${CONFLICT_TARGET}" && ${@: -1} != */.obb-update.* ]] || exit "${status}"
-  else
-    [[ ${@: -1} == */.obb-update.* ]] || exit "${status}"
-  fi
-  case "${CONFLICT_MODE}" in
-    edit|late-edit) printf 'USER CHANGE\n' >> "${CONFLICT_TARGET}" ;;
-    replacement)
-      # Identical bytes, different inode.
-      cp -p -- "${CONFLICT_TARGET}" "${CONFLICT_TARGET}.new"
-      mv -fT -- "${CONFLICT_TARGET}.new" "${CONFLICT_TARGET}"
-      ;;
-    *) exit 99 ;;
-  esac
-  printf 'conflict injected\n' > "${CONFLICT_LOG}"
-fi
-exit "${status}"
-EOF
-  chmod +x "${tmp}/bin/cmp"
-  real_cmp="$(command -v cmp)"
-
-  for mode in edit replacement late-edit; do
-    cp -- "${tmp}/original" "${target}"
-    cp -- "${tmp}/original" "${next}"
-    chmod 751 "${target}"
-    original_inode="$(stat -c '%d:%i' -- "${target}")"
-    cp -- "${tmp}/original" "${tmp}/user-content"
-    if [[ ${mode} != replacement ]]; then
-      printf 'USER CHANGE\n' >> "${tmp}/user-content"
-    fi
-
-    status=0
-    PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" REAL_CMP="${real_cmp}" \
-      CONFLICT_MODE="${mode}" CONFLICT_TARGET="${target}" CONFLICT_LOG="${tmp}/conflict.log" \
-      "${UPDATE_OBB}" "${target}" "${next}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-    assert_file_contains "${tmp}/conflict.log" 'conflict injected'
-    rm -- "${tmp}/conflict.log"
-    assert_equal "${status}" 1
-    assert_file_contains "${tmp}/stderr" "Target changed during update: ${target}"
-    assert_file_not_contains "${tmp}/stdout" "${target}"
-    assert_file_contains "${tmp}/stdout" "UPDATED ${next}"
-    assert_file_contains "${tmp}/stdout" 'SUMMARY total=2 updated=1 skipped=0 failed=1'
-    cmp -s -- "${target}" "${tmp}/user-content" || fail "${mode} lost user content"
-    cmp -s -- "${next}" "${tmp}/expected" || fail "${mode} prevented the next update"
-    actual="$(stat -c '%a' -- "${target}")"
-    assert_equal "${actual}" 751
-    actual="$(stat -c '%d:%i' -- "${target}")"
-    if [[ ${mode} == replacement ]]; then
-      [[ ${actual} != "${original_inode}" ]] || fail 'Replacement retained original inode'
-    else
-      assert_equal "${actual}" "${original_inode}"
-    fi
-    actual="$(ls -A "${tmp}/targets")"
-    assert_equal "${actual}" $'conflict.sh\nnext.sh'
-    actual="$(ls -A "${tmp}/staging")"
-    assert_equal "${actual}" ''
-  done
+  run_and_capture env PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" \
+    FAIL_TARGET="${failed}" REAL_CMP="${real_cmp}" \
+    "${UPDATE_OBB}" "${failed}" "${identical}" "${changed}"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" "Cannot compare file: ${failed} (cmp status 2)"
+  assert_str_not_contains "${CAPTURED_STDOUT}" "${failed}"
+  assert_str_contains "${CAPTURED_STDERR}" "SKIPPED ${identical} (already up to date)"
+  assert_str_contains "${CAPTURED_STDOUT}" "UPDATED ${changed}"
+  assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=3 updated=1 skipped=1 failed=1'
+  cmp -s "${failed}" "${tmp}/original" || fail "Comparison error changed target"
+  cmp -s "${identical}" "${tmp}/expected" || fail "Identical target changed"
+  cmp -s "${changed}" "${tmp}/expected" || fail "Different target was not updated"
+  actual=$(stat -c '%d:%i' -- "${identical}")
+  assert_equal "${actual}" "${inode}"
+  actual="$(stat -c '%a' "${failed}")"
+  assert_equal "${actual}" 751
+  actual="$(ls -A "${tmp}/targets")"
+  assert_equal "${actual}" $'changed.sh\nfailed.sh\nidentical.sh'
+  actual="$(ls -A "${tmp}/staging")"
+  assert_equal "${actual}" ''
 }
 
 test_updates_multiple_blocks_with_mixed_variants() {
-  local tmp="${TEST_DIR}"
-  local file=''
-  local full_signature=''
-  file="${tmp}/mixed-variants.sh"
-  full_signature="$(set -e; read_template_line "${OBB_FULL_TEMPLATE}" '^if ! is_sourced; then$')"
+  local tmp="${TEST_DIR}" inode='' actual=''
+  local file="${tmp}/mixed-variants.sh"
+  local before=$'\tbefore \\c 100% ' between=$'between\t \\n ' after=$'last line\t '
+  {
+    printf '%s\n' "${before}" '' $'# >>> OBB:BEGIN\tvariant=header source=local version=old' \
+      OLD_HEADER '# <<< OBB:END' "${between}" '# >>> OBB:BEGIN version=old source=local variant=full' \
+      OLD_FULL '# <<< OBB:END'
+    printf '%s' "${after}"
+  } > "${file}"
 
-  printf '%s\n' \
-    'line-a' \
-    '# >>> OBB:BEGIN variant=header source=local version=old' \
-    'OLD_HEADER' \
-    '# <<< OBB:END' \
-    'line-b' \
-    '# >>> OBB:BEGIN version=old source=local variant=full' \
-    'OLD_FULL' \
-    '# <<< OBB:END' \
-    'line-c' > "${file}"
+  # Construct the expected file independently from the canonical sources and literal outside text.
+  {
+    printf '%s\n' "${before}" '' '# >>> OBB:BEGIN variant=header source=local version=local'
+    sed '/^# OBB:STRIP-BEGIN$/,/^# OBB:STRIP-END$/d' "${OBB_HEADER_TEMPLATE}"
+    printf '%s\n' '# <<< OBB:END' "${between}" '# >>> OBB:BEGIN variant=full source=local version=local'
+    cat -- "${OBB_FULL_TEMPLATE}"
+    printf '%s\n' '# <<< OBB:END'
+    printf '%s' "${after}"
+  } > "${tmp}/expected"
 
   run_and_capture "${UPDATE_OBB}" "${file}"
-  assert_status "0"
-  assert_file_contains "${file}" "# >>> OBB:BEGIN variant=header source=local version=local"
-  assert_file_contains "${file}" "# >>> OBB:BEGIN variant=full source=local version=local"
-  assert_file_contains "${file}" "${full_signature}"
+  assert_status 0
+  assert_str_contains "${CAPTURED_STDOUT}" "UPDATED ${file}"
+  cmp -- "${file}" "${tmp}/expected"
+  inode=$(stat -c '%d:%i' -- "${file}")
+
+  run_and_capture "${UPDATE_OBB}" "${file}"
+  assert_status 0
+  assert_str_contains "${CAPTURED_STDERR}" "SKIPPED ${file} (already up to date)"
+  actual=$(stat -c '%d:%i' -- "${file}")
+  assert_equal "${actual}" "${inode}"
+  cmp -- "${file}" "${tmp}/expected"
 }
 
 test_cli_variant_overrides_marker_variant() {
@@ -450,7 +377,7 @@ test_missing_update_commands() {
   assert_update_targets_unchanged "${tmp}"
 
   # Supply the remaining local tools while leaving download tools unavailable.
-  for command in awk cat cmp cp grep mktemp mv rm stat; do
+  for command in awk cat cmp cp grep mktemp mv rm; do
     tool_path=$(command -v "${command}")
     ln -s -- "${tool_path}" "${tmp}/bin/${command}"
   done
@@ -529,12 +456,15 @@ test_missing_end_marker_fails() {
   file="${tmp}/missing-end.sh"
 
   printf '%s\n' \
+    '# >>> OBB:BEGIN variant=header source=local version=old' OLD '# <<< OBB:END' \
     '# >>> OBB:BEGIN variant=full source=local version=old' \
     'NO_END' > "${file}"
+  cp -- "${file}" "${tmp}/original"
 
   run_and_capture "${UPDATE_OBB}" "${file}"
   assert_status "1"
   assert_str_contains "${CAPTURED_STDERR}" "OBB BEGIN marker without matching END marker"
+  cmp -- "${file}" "${tmp}/original"
 }
 
 test_nested_begin_marker_fails() {
@@ -722,7 +652,6 @@ run_updater_tests() {
   run_test "update_preserves_file_and_link" test_update_preserves_file_and_link
   run_test "update_write_failure_and_signal" test_update_write_failure_and_signal
   run_test "update_comparison_error" test_update_comparison_error
-  run_test "update_target_conflict" test_update_target_conflict
   run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
   run_test "cli_variant_overrides_marker_variant" test_cli_variant_overrides_marker_variant
   run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails

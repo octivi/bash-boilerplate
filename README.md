@@ -46,8 +46,8 @@ earlier versions.
   pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
   per spinner.
 - **Updater:** Bash 4.4 or newer, GNU coreutils (`basename`, `dirname`, `cat`, `cp`, `mktemp`,
-  `mv`, `rm`, `stat`), `awk`, `grep`, `sed` and `cmp` (from diffutils). In particular, it uses GNU
-  `cp --attributes-only --preserve=mode,ownership,xattr`, `stat -c` and `mv -T`.
+  `mv`, `rm`), `awk`, `grep` and `cmp` (from diffutils), plus `sed` for help from a script file.
+  In particular, it uses GNU `cp --attributes-only --preserve=mode,ownership,xattr` and `mv -T`.
 - **Installer:** Bash 4.4 or newer, `awk` and GNU coreutils (`basename`, `dirname`, `install`,
   `ln`, `mkdir`, `mktemp`, `mv`, `rm`, `sha256sum`), including `ln -T` and `mv -T`. Installation
   also requires permission to write to `/usr/local/share`, using `sudo` when run as a non-root user.
@@ -231,6 +231,7 @@ a library file next to the script. The template's header provides strict mode in
 ## Update inlined OBB blocks
 
 Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted (not sourced).
+The updater supports text files without NUL bytes.
 By default the updater reads `octivi-bash-boilerplate` and `octivi-bash-boilerplate-header` from
 the directory containing the updater itself. Invoke it by its full path when that directory is
 outside `PATH`, as in the following examples.
@@ -270,18 +271,16 @@ Invalid values fail with exit status 2 before downloading or updating any files.
 If a target file has no OBB markers, it is skipped with a warning. Symbolic links are rejected.
 Pass the actual target file to update it.
 
-The updater stages changed files in their destination directory and replaces them atomically.
-It preserves the file mode (including ACLs), owner, group and extended attributes, and fails if
-these cannot be preserved. Changed files have new timestamps and inodes. Other hard links still
-refer to the original inode. Content outside the marked blocks is preserved byte for byte,
-including a missing final newline. The destination directory must permit creating and renaming
-files.
+The updater builds the replacement in one pass into a temporary file beside the target, then
+compares it with the original. Unchanged files retain their inode. For changed files, it copies
+the file mode (including ACLs), owner, group and extended attributes using GNU `cp` and aborts
+on a copy failure. It replaces the target atomically, giving it new timestamps and a new inode.
+Other hard links still refer to the original inode. Content outside marked blocks is preserved
+byte for byte, including a missing final newline. The destination directory must permit creating
+and renaming files.
 
-Each result is built from a private copy of the input. Before replacing the target, the updater
-checks its identity, metadata and contents against the original. If it detects an intervening
-edit or replacement, it reports a conflict, counts that target as failed and continues with the
-remaining targets. A writer can still modify the target in the short interval between the final
-check and the atomic rename. When coordinating concurrent writers, use a shared external lock
+The updater assumes a single writer per target. Edits made during an update can be lost when
+the replacement is renamed. When coordinating concurrent writers, use a shared external lock
 (for example, with `flock` on a separate lock file) held by every participant throughout its
 read-and-write operation.
 
