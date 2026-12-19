@@ -15,14 +15,50 @@ Octivi Bash Boilerplate (OBB) is a lightweight starting point for Bash scripts t
 consistent structure and safe defaults. With ready-to-use helpers and auto-generated documentation,
 it helps you ship maintainable CLI utilities faster and with fewer surprises.
 
-## Octivi Bash Boilerplate (OBB) Header
-
-Octivi Bash Boilerplate (OBB) Header is a minimalistic version of the Bash boilerplate for use in
-scripts. Copy and paste this code at the beginning of your Bash script files.
-
 This documentation describes the code in the current checkout. Downloads pinned to a release use
 that release's code. See [release compatibility](#release-compatibility) for differences in
 earlier versions.
+
+## Quick start
+
+Choose a ready-to-use template for Bash 4.4 or newer.
+
+| Template | Use when | Entry point |
+| -------- | -------- | ----------- |
+| [header-only-script](skills/octivi-bash-boilerplate/assets/templates/header-only-script) | Strict mode and script constants are enough | Explicit `main "$@"` |
+| [full-obb-script-source](skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source) | An external OBB library is available | Explicit `main "$@"` |
+| [full-obb-script-embedded](skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded) | The script must be self-contained | Full block calls `main "$@"` automatically |
+
+Run the commands for your chosen template from the repository root. Each template already
+contains the required OBB blocks.
+
+**Header only**
+
+```bash
+cp skills/octivi-bash-boilerplate/assets/templates/header-only-script ./hello.sh
+bash ./hello.sh -n Alice
+```
+
+**Full with an external library**
+
+```bash
+cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source ./generate-source.sh
+OBB_PATH="${PWD}/octivi-bash-boilerplate" bash ./generate-source.sh -o ./source.txt -v
+```
+
+Set `OBB_PATH` to a readable library file when it cannot be found through `PATH` or beside the
+script.
+
+**Full with an embedded library**
+
+```bash
+cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded ./generate-embedded.sh
+bash ./generate-embedded.sh -o ./embedded.txt -v
+```
+
+Use `-h` for help. Edit the business logic outside the generated OBB marker blocks.
+The [requirements](#requirements) below describe the tools used by the library, updater and
+installer.
 
 ## Key features
 
@@ -42,6 +78,8 @@ earlier versions.
 
 - **Header and full library:** Bash 4.4 or newer. The header uses `basename` and `dirname` when
   running a script file. The full library also uses `sed` when extracting help from a file.
+- **Full templates:** GNU coreutils for the example output-file operation, including `mktemp`
+  and `mv -T`.
 - Spinner animation requires a controlling terminal and support for opening a process substitution
   pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
   per spinner.
@@ -126,14 +164,15 @@ Install all OBB files with checksum verification:
   delay: 2
 ```
 
-## Quick start: use OBB in scripts (with markers)
+## Use OBB in scripts with markers
 
 The easiest workflow is to keep OBB in a marked block and let `octivi-bash-boilerplate-update`
 inject/update the content for you.
 
 ### Header variant (minimal)
 
-Use this when you only need strict mode and base constants.
+The OBB header is the minimal variant containing strict mode and base constants. Place its block
+at the beginning of the script and call `main "$@"` explicitly.
 
 When Bash reads the script from standard input (`cat script | bash`) or runs it with `bash -c`,
 `__my_name`, `__my_dir`, and `__my_path` are empty. When Bash reads a script file, these
@@ -410,6 +449,17 @@ followed by the template's `is_sourced` guard. Repository scripts use the `local
 `tests/validate-skills` checks template versions. The checker reads repository files without
 executing them and ignores documentation and data under `tests/fixtures/`. Test cases live in
 `tests/cases/`, so `tests/run` can be updated like any other script containing an OBB header.
+
+Run the remaining repository checks from its root.
+
+```bash
+./tests/run
+./tests/test_shell
+./tests/test_yaml
+```
+
+Both linters default to the current directory and accept explicit paths, such as
+`./tests/test_shell skills/octivi-bash-boilerplate` and `./tests/test_yaml .github/workflows`.
 
 ## Dependency updates
 

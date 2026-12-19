@@ -45,6 +45,9 @@ done
 shellcheck --version
 echo
 
+# Recognize scripts by their shebang, including extensionless templates, and
+# sourced files by a ShellCheck directive in their opening comments.
+# Keep paths NUL-delimited through sorting and ShellCheck to preserve filenames.
 find "${paths[@]}" \
   -type d \( -name .git -o -name .venv \) -prune -o \
   -type f -exec awk '

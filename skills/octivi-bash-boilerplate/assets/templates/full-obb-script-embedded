@@ -38,12 +38,8 @@ OUTPUT_PATH=""
 TEMP_FILE=""
 
 cleanup() {
-  local rc=$?
   if [[ -n "${TEMP_FILE}" && -f "${TEMP_FILE}" ]]; then
     rm -f -- "${TEMP_FILE}"
-  fi
-  if (( rc != 0 )); then
-    warning "Exiting with status ${rc}"
   fi
 }
 

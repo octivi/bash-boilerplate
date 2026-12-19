@@ -29,19 +29,38 @@ integration.
 
 ## 3. Copy Ready Template
 
-Copy exactly one template:
+Copy one template from the skill's `assets/templates/` directory. From a checkout of the OBB
+repository, run the pair of commands for the selected mode in the following examples.
 
 ```bash
-cp skills/octivi-bash-boilerplate/assets/templates/<header-only-script|full-obb-script-source|full-obb-script-embedded> ./script.sh
+# Header
+cp skills/octivi-bash-boilerplate/assets/templates/header-only-script ./hello.sh
+bash ./hello.sh -n Alice
+
+# Full-source
+cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source ./generate-source.sh
+OBB_PATH="${PWD}/octivi-bash-boilerplate" bash ./generate-source.sh -o ./source.txt -v
+
+# Full-embedded
+cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded ./generate-embedded.sh
+bash ./generate-embedded.sh -o ./embedded.txt -v
 ```
 
-When changing the root OBB sources or updater, regenerate the template payloads and commit the
-updated templates with the changes. CI checks that the templates are current.
+Each template provides help with `-h`. For an installed skill, resolve the template path relative
+to the skill directory.
+
+When changing the root OBB sources or updater in the OBB repository, refresh the embedded blocks
+using the updater, regenerate the template payloads and commit the updated copies with the changes.
 
 ```bash
 ./scripts/generate-skill-templates
+./tests/check-embedded-obb
 ./tests/validate-skills
 ```
+
+The embedded-block check verifies required and discovered script blocks against the root sources.
+The generator's `--check` mode reports stale template paths and a regeneration command, including
+the requested version when supplied.
 
 ## 4. Implement Logic Outside Markers
 
@@ -59,8 +78,9 @@ call when loaded with `source` or `.`.
 When Bash reads commands from stdin or runs `bash -c`, the header leaves `__my_name`,
 `__my_dir`, and `__my_path` empty. Piping data into `bash script.sh` preserves all three.
 Check `[[ -n ${__my_dir} ]]` before using `"${__my_dir}/config"` to avoid reading `/config`.
-For `full-source` without a script directory, set `OBB_PATH` or make the library discoverable
-on `PATH`.
+The full-source template uses an explicit `OBB_PATH` when provided, otherwise it looks up the
+library in `PATH`. If the selected file is unreadable, it tries the library beside the script.
+Without a script directory, set `OBB_PATH` or make the library discoverable on `PATH`.
 
 In either full mode, `usage` reads `#/` comments from the script file. If the script also runs
 without a file, pass a short fallback such as `usage 'Usage: bash -s -- [-h]'`. Without a
@@ -81,6 +101,12 @@ file or fallback, `usage` prints a diagnostic to stderr and returns 1.
   `bash -c "$(cat script.sh)" _ -h`. The `_` supplies `$0`, leaving `-h` in `$1`.
 - Apply all required checks from `references/checklist.md`.
 - For refactors, verify backward compatibility unless change was requested.
+
+For work in the OBB repository, run `./tests/run`, `./tests/test_shell` and `./tests/test_yaml`
+in addition to the embedded-block and template checks above. The test runner sources cases
+from `tests/cases/` and helpers from `tests/lib/`. Its header can be refreshed with the updater.
+The ShellCheck runner discovers scripts by their shebang and sourced files by their ShellCheck
+directive. Both linters accept explicit paths or default to the current directory.
 
 ## 7. Delivery Summary
 

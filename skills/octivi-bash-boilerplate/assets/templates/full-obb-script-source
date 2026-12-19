@@ -37,8 +37,9 @@ IFS=$'\n\t'
 # <<< OBB:END
 
 obb_lib_path="${OBB_PATH:-}"
-if [[ -z "${obb_lib_path}" ]] && command -v octivi-bash-boilerplate > /dev/null 2>&1; then
-  obb_lib_path="$(command -v octivi-bash-boilerplate)"
+if [[ -z "${obb_lib_path}" ]]; then
+  # Look up the library once when no explicit path is provided.
+  obb_lib_path="$(command -v octivi-bash-boilerplate)" || obb_lib_path=''
 fi
 if [[ ! -r "${obb_lib_path}" && -n ${__my_dir} && -r "${__my_dir}/octivi-bash-boilerplate" ]]; then
   obb_lib_path="${__my_dir}/octivi-bash-boilerplate"
@@ -59,12 +60,8 @@ OUTPUT_PATH=""
 TEMP_FILE=""
 
 cleanup() {
-  local rc=$?
   if [[ -n "${TEMP_FILE}" && -f "${TEMP_FILE}" ]]; then
     rm -f -- "${TEMP_FILE}"
-  fi
-  if (( rc != 0 )); then
-    warning "Exiting with status ${rc}"
   fi
 }
 

@@ -28,20 +28,22 @@ If any of these are missing, infer minimally and state assumptions.
 First decide whether the script should use OBB at all. If it is a very simple wrapper around another
 command, use no OBB integration. Otherwise choose exactly one mode per script:
 
-| Mode            | Use when                                                        | Tradeoff                                  |
-| --------------- | --------------------------------------------------------------- | ----------------------------------------- |
-| `header`        | Small scripts; strict mode + basic constants are enough         | Few helpers, more manual utilities        |
-| `full-source`   | Medium/large scripts; you can rely on external OBB library path | Cleaner file, external runtime dependency |
-| `full-embedded` | Medium/large scripts; self-contained delivery required          | Bigger file, embedded generated block     |
+| Mode            | Template file             | Use when                              |
+| --------------- | ------------------------- | ------------------------------------- |
+| `header`        | `header-only-script`      | Strict mode and constants suffice     |
+| `full-source`   | `full-obb-script-source`  | An external OBB library is available  |
+| `full-embedded` | `full-obb-script-embedded` | Self-contained delivery is required   |
 
 ## Execution Steps
 
 1. Read `references/workflow.md` and apply the flow for new/refactor/migration.
 2. If the script is only a thin wrapper that calls another command with predefined arguments, stop
    before adding any OBB header or marker blocks.
-3. Copy one ready template to destination:
-   `cp skills/octivi-bash-boilerplate/assets/templates/<header-only-script|full-obb-script-source|full-obb-script-embedded> ./script.sh`.
-4. Implement business logic outside OBB marker blocks.
+3. Copy the chosen file from this skill's `assets/templates/` directory, as shown in the workflow.
+4. Implement business logic outside OBB marker blocks. The header and full-source variants call
+   `main "$@"` explicitly. The full-embedded block invokes it automatically on direct execution.
+   For full-source, set `OBB_PATH` when the library cannot be discovered through `PATH` or beside
+   the script.
 5. If a marker block is unpopulated or stale, run: `octivi-bash-boilerplate-update <script>`.
 6. Run quality gates from `references/checklist.md` and resolve all required failures.
 
@@ -62,6 +64,11 @@ The final response must include:
   - `octivi-bash-boilerplate-update`
 - Do not edit `assets/templates/*` marker payloads manually; regenerate with:
   `scripts/generate-skill-templates`.
+- In the OBB repository, validate marker copies with `./tests/check-embedded-obb` and template
+  freshness with `./tests/validate-skills`. The generator's `--check` option reports stale paths
+  and the regeneration command.
+- Repository test cases and helpers live under `tests/cases/` and `tests/lib/`. Update the header
+  in `tests/run` using the regular updater.
 
 ## Reference Loading Strategy
 
