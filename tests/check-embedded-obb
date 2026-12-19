@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+#
+# Validate embedded OBB blocks against the canonical sources without executing them.
+# Keep this checker independent of the OBB header, library and updater.
+
+set -euo pipefail
+IFS=$'\n\t'
+export LC_ALL=C
+
+readonly template_dir='skills/octivi-bash-boilerplate/assets/templates'
+readonly tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+declare -A required=(
+  [install]=header
+  [octivi-bash-boilerplate-update]=full
+  [scripts/generate-skill-templates]=header
+  [scripts/release]=header
+  [tests/run]=header
+  [tests/test_shell]=header
+  [tests/test_yaml]=header
+  [tests/validate-skills]=header
+  ["${template_dir}/header-only-script"]=header
+  ["${template_dir}/full-obb-script-source"]=header
+  ["${template_dir}/full-obb-script-embedded"]=full
+)
+tmp_dir=''
+template_version=local
+header_count=0
+full_count=0
+errors=0
+
+fail() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 2
+}
+
+report() {
+  printf 'ERROR: %s (variant=%s): %s\n' "$1" "$2" "$3" >&2
+  errors=$((errors + 1))
+}
+
+prepare_expected_blocks() {
+  local variant version
+
+  # Apply the same STRIP convention as the updater to the header only.
+  awk '
+    $0 == "# OBB:STRIP-BEGIN" { if (strip) { invalid=1; exit }; strip=1; next }
+    $0 == "# OBB:STRIP-END" { if (!strip) { invalid=1; exit }; strip=0; next }
+    !strip { print }
+    END { if (strip || invalid) exit 1 }
+  ' octivi-bash-boilerplate-header > "${tmp_dir}/header" || fail 'Cannot prepare canonical header'
+  cp -- octivi-bash-boilerplate "${tmp_dir}/full"
+
+  if [[ -n ${EXPECTED_TEMPLATE_VERSION:-} ]]; then
+    [[ ${EXPECTED_TEMPLATE_VERSION} =~ ${tag_pattern} ]] || fail 'Invalid EXPECTED_TEMPLATE_VERSION'
+    template_version="${EXPECTED_TEMPLATE_VERSION}"
+  elif [[ -f ${template_dir}/header-only-script ]]; then
+    # A checkout of the release commit can also be checked without an explicit tag.
+    version=$(sed -n 's/^# >>> OBB:BEGIN variant=header source=local version=//p' "${template_dir}/header-only-script")
+    if [[ ${version} =~ ${tag_pattern} ]]; then
+      template_version="${version}"
+    fi
+  fi
+
+  for variant in header full; do
+    for version in local "${template_version}"; do
+      {
+        printf '# >>> OBB:BEGIN variant=%s source=local version=%s\n' "${variant}" "${version}"
+        cat -- "${tmp_dir}/${variant}"
+        printf '# <<< OBB:END\n'
+      } > "${tmp_dir}/${variant}.${version}"
+    done
+  done
+}
+
+# The header starts in the comment preamble and the full block is the last
+# block in an embedded script. Do not treat earlier markers as real blocks.
+block_positions() {
+  local file="$1" script="$2"
+  awk -v script="${script}" '
+    NR == 1 && /^#![[:blank:]]*([^[:blank:]]*\/)?(env[[:blank:]]+(-S[[:blank:]]+)?([^[:blank:]]*\/)?)?bash([[:space:]]|$)/ { script=1 }
+    !code && /^[[:blank:]]*#[[:blank:]]*shellcheck[[:blank:]]+shell=bash([[:space:]]|$)/ { script=1 }
+    $0 !~ /^[[:space:]]*(#|$)/ { if (!script) exit; code=1 }
+    /^# >>> OBB:BEGIN($| )/ {
+      if (!code && !header_start) header_start=NR
+      last_start=NR
+      last_end=0
+    }
+    /^# <<< OBB:END$/ {
+      if (header_start && !header_end) header_end=NR
+      if (last_start && !last_end) last_end=NR
+    }
+    END { print script+0, header_start+0, header_end+0, last_start+0, last_end+0 }
+  ' "./${file}"
+}
+
+check_block() {
+  local file="$1" variant="$2" start="$3" end="$4" version="$5" status=0
+  if (( !start || !end )); then
+    report "${file}" "${variant}" 'Missing or incomplete OBB block'
+    return
+  fi
+  if [[ ${variant} == header ]]; then
+    header_count=$((header_count + 1))
+  else
+    full_count=$((full_count + 1))
+  fi
+  if ! sed -n "${start},${end}p" "./${file}" > "${tmp_dir}/actual"; then
+    report "${file}" "${variant}" 'Cannot read embedded block'
+    return
+  fi
+  cmp -s -- "${tmp_dir}/${variant}.${version}" "${tmp_dir}/actual" || status=$?
+  case "${status}" in
+    0) ;;
+    1) report "${file}" "${variant}" "Embedded block differs from canonical source or marker (expected version=${version})" ;;
+    *) report "${file}" "${variant}" "Cannot compare embedded block (cmp status ${status})" ;;
+  esac
+}
+
+check_script() {
+  local file="$1" expected="${required[$1]:-}" version=local positions
+  local script=0 header_start header_end full_start full_end
+
+  if [[ ! -f ${file} || -L ${file} ]]; then
+    if [[ -n ${expected} ]]; then
+      report "${file}" header 'Missing regular script file'
+      if [[ ${expected} == full ]]; then
+        report "${file}" full 'Missing regular script file'
+      fi
+    fi
+    return
+  fi
+  if [[ -n ${expected} || ${file} == *.sh ]]; then
+    script=1
+  fi
+  # block_positions propagates the status of its single awk command.
+  # shellcheck disable=SC2310,SC2311
+  positions=$(block_positions "${file}" "${script}") || fail "Cannot inspect ${file}"
+  IFS=' ' read -r script header_start header_end full_start full_end <<< "${positions}"
+  (( script )) || return 0
+
+  if [[ ${file} == "${template_dir}/"* ]]; then
+    version="${template_version}"
+  fi
+  if [[ -n ${expected} ]] || (( header_start )); then
+    check_block "${file}" header "${header_start}" "${header_end}" "${version}"
+  fi
+
+  if (( full_start == header_start )); then
+    full_start=0 full_end=0
+  fi
+  if [[ ${expected} == full ]]; then
+    check_block "${file}" full "${full_start}" "${full_end}" "${version}"
+  elif (( full_start )); then
+    # A real full block follows syntactically complete Bash code. Bash reports
+    # an unfinished heredoc or other incomplete construct when cut at a fixture
+    # marker. Heredocs can produce warnings even with a successful exit status.
+    sed -n "1,$((full_start - 1))p" "./${file}" > "${tmp_dir}/prefix"
+    if bash -n "${tmp_dir}/prefix" 2> "${tmp_dir}/syntax" && [[ ! -s ${tmp_dir}/syntax ]]; then
+      check_block "${file}" full "${full_start}" "${full_end}" "${version}"
+    fi
+  fi
+}
+
+main() {
+  local file
+  (( $# == 0 )) || fail "Usage: ${0##*/} (optional EXPECTED_TEMPLATE_VERSION environment variable)"
+  CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf -- "${tmp_dir}"' EXIT
+  prepare_expected_blocks
+
+  # Check the expected files even when an entire block or script is missing.
+  for file in "${!required[@]}"; do
+    check_script "${file}"
+  done
+
+  # Include new Bash scripts, including untracked files that would be committed.
+  git ls-files -z --cached --others --exclude-standard > "${tmp_dir}/files"
+  while IFS= read -r -d '' file; do
+    [[ -z ${required[${file}]:-} ]] || continue
+    check_script "${file}"
+  done < "${tmp_dir}/files"
+
+  printf 'OBB blocks checked: header=%s full=%s errors=%s\n' "${header_count}" "${full_count}" "${errors}"
+  (( errors == 0 ))
+}
+
+main "$@"

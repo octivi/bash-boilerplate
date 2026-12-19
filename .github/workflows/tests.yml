@@ -36,6 +36,11 @@ jobs:
           - name: Validate YAML files (Yamllint)
             run: ./tests/test_yaml
 
+          - name: Validate embedded OBB blocks
+            env:
+              EXPECTED_TEMPLATE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+            run: ./tests/check-embedded-obb
+
           - name: Validate skills
             env:
               EXPECTED_TEMPLATE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
