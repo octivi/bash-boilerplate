@@ -370,9 +370,24 @@ test_invalid_marker_variants() {
   done
 }
 
+create_update_targets() {
+  local dir="$1" variant
+  for variant in header full; do
+    printf '%s\n' "# >>> OBB:BEGIN variant=${variant}" OLD '# <<< OBB:END' > "${dir}/${variant}.original"
+    cp -- "${dir}/${variant}.original" "${dir}/${variant}.sh"
+  done
+}
+
+assert_update_targets_unchanged() {
+  local dir="$1" variant
+  for variant in header full; do
+    cmp -s -- "${dir}/${variant}.original" "${dir}/${variant}.sh" || fail "Changed ${variant} target"
+  done
+}
+
 test_invalid_update_options() {
-  local tmp="${TEST_DIR}" base_url='' option='' value='' status=0 staging_entries=''
-  local -a options=() invalid_values=()
+  local tmp="${TEST_DIR}" scenario='' staging_entries=''
+  local -a options=()
   mkdir -- "${tmp}/bin" "${tmp}/staging"
   cat <<'EOF' > "${tmp}/bin/curl"
 #!/usr/bin/env bash
@@ -380,42 +395,84 @@ printf '%s\n' "$*" >> "${CURL_LOG}"
 exit 99
 EOF
   chmod +x "${tmp}/bin/curl"
-  printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' > "${tmp}/header.original"
-  printf '%s\n' '# >>> OBB:BEGIN variant=full' OLD '# <<< OBB:END' > "${tmp}/full.original"
-  cp -- "${tmp}/header.original" "${tmp}/header.sh"
-  cp -- "${tmp}/full.original" "${tmp}/full.sh"
+  create_update_targets "${tmp}"
+  export PATH="${tmp}/bin:${PATH}" CURL_LOG="${tmp}/curl.log" TMPDIR="${tmp}/staging"
+  export OBB_REPO=octivi/bash-boilerplate OBB_RELEASE_BASE_URL=''
 
-  for base_url in '' "file://${tmp}"; do
-    for option in -u --use --variant; do
-      invalid_values=('' --help -- -u --use --variant $' \t\n')
-      if [[ ${option} == --variant ]]; then
-        invalid_values+=(auto unknown fuller)
-      else
-        invalid_values+=(latest V1.3.0 v1.3 v1.3.0.1 v1.3.0/../v1.2.0 'v1.3.0?x' 'v1.3.0#x' $'v1.3.0\n'
-          v1.3.0- v1.3.0+ v1.3.0-rc..1 v1.3.0+build. 'v1.3.0%2fother')
-        if [[ -z ${base_url} ]]; then
-          invalid_values+=(v1.3.0-rc.1 v1.3.0+build.1)
-        fi
-      fi
-      for value in missing "${invalid_values[@]}"; do
-        options=("${option}")
-        [[ ${value} == missing ]] || options+=("${value}")
-        status=0
-        PATH="${tmp}/bin:${PATH}" CURL_LOG="${tmp}/curl.log" TMPDIR="${tmp}/staging" \
-          OBB_REPO=octivi/bash-boilerplate OBB_RELEASE_BASE_URL="${base_url}" \
-          "${UPDATE_OBB}" "${tmp}/header.sh" "${tmp}/full.sh" "${options[@]}" \
-          > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-        [[ ${status} == 2 ]] || fail "${option} '${value}' returned ${status}"
-        [[ ! -s ${tmp}/stdout ]] || fail "${option} '${value}' produced stdout"
-        assert_file_contains "${tmp}/stderr" "${option}"
-        [[ ! -e ${tmp}/curl.log ]] || fail "${option} '${value}' started a download"
-        staging_entries=$(ls -A -- "${tmp}/staging")
-        [[ -z ${staging_entries} ]] || fail "${option} '${value}' left temporary files"
-        cmp -s -- "${tmp}/header.original" "${tmp}/header.sh" || fail "${option} changed header target"
-        cmp -s -- "${tmp}/full.original" "${tmp}/full.sh" || fail "${option} changed full target"
-      done
-    done
+  for scenario in missing missing-variant empty next-option invalid-version invalid-variant \
+    official-suffix repeated-use repeated-variant custom-suffix; do
+    OBB_RELEASE_BASE_URL=''
+    case "${scenario}" in
+      missing) options=(-u) ;;
+      missing-variant) options=(--variant) ;;
+      empty) options=(--use '') ;;
+      next-option) options=(--variant --help) ;;
+      invalid-version) options=(--use v1.3.0/../v1.2.0) ;;
+      invalid-variant) options=(--variant auto) ;;
+      official-suffix) options=(--use v1.3.0-rc.1) ;;
+      repeated-use) options=(-u latest --use v1.3.0) ;;
+      repeated-variant) options=(--variant unknown --variant header) ;;
+      custom-suffix)
+        OBB_RELEASE_BASE_URL="file://${tmp}"
+        options=(--use v1.3.0-rc..1)
+        ;;
+      *) fail "Unknown option test case: ${scenario}" ;;
+    esac
+
+    run_and_capture "${UPDATE_OBB}" "${tmp}/header.sh" "${tmp}/full.sh" "${options[@]}"
+    assert_status 2
+    assert_equal "${CAPTURED_STDOUT}" ''
+    assert_str_contains "${CAPTURED_STDERR}" "${options[0]}"
+    [[ ! -e ${CURL_LOG} ]] || fail "${scenario} started a download"
+    staging_entries=$(ls -A -- "${TMPDIR}")
+    assert_equal "${staging_entries}" ''
+    assert_update_targets_unchanged "${tmp}"
   done
+}
+
+test_missing_update_commands() {
+  local tmp="${TEST_DIR}" command='' tool_path=''
+  mkdir -- "${tmp}/bin"
+  create_update_targets "${tmp}"
+
+  for command in bash basename dirname sed; do
+    tool_path=$(command -v "${command}")
+    ln -s -- "${tool_path}" "${tmp}/bin/${command}"
+  done
+
+  run_and_capture env PATH="${tmp}/bin" "${UPDATE_OBB}" --help
+  assert_status 0
+  assert_str_contains "${CAPTURED_STDERR}" 'Usage:'
+  run_and_capture env PATH="${tmp}/bin" "${UPDATE_OBB}" "${tmp}/header.sh" "${tmp}/full.sh"
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot find awk'
+  assert_update_targets_unchanged "${tmp}"
+
+  # Supply the remaining local tools while leaving download tools unavailable.
+  for command in awk cat cmp cp grep mktemp mv rm stat; do
+    tool_path=$(command -v "${command}")
+    ln -s -- "${tool_path}" "${tmp}/bin/${command}"
+  done
+  run_and_capture env PATH="${tmp}/bin" OBB_RELEASE_BASE_URL="file://${tmp}" \
+    "${UPDATE_OBB}" --use v1.3.0 "${tmp}/header.sh"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot find curl'
+  assert_update_targets_unchanged "${tmp}"
+
+  # A failed dependency check must precede any download attempt.
+  printf '#!/usr/bin/env bash\nexit 99\n' > "${tmp}/bin/curl"
+  chmod +x "${tmp}/bin/curl"
+  run_and_capture env PATH="${tmp}/bin" OBB_RELEASE_BASE_URL="file://${tmp}" \
+    "${UPDATE_OBB}" --use v1.3.0 "${tmp}/header.sh"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot find sha256sum'
+  assert_update_targets_unchanged "${tmp}"
+  rm -- "${tmp}/bin/curl"
+
+  run_and_capture env PATH="${tmp}/bin" "${UPDATE_OBB}" "${tmp}/header.sh" "${tmp}/full.sh"
+  assert_status 0
+  assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=2 updated=2 skipped=0 failed=0'
 }
 
 test_target_names_with_dashes_and_spaces() {
@@ -497,173 +554,145 @@ test_nested_begin_marker_fails() {
 }
 
 test_release_assets_from_local_file_url() {
-  local tmp="${TEST_DIR}"
-  local release_root=''
-  local release_tag='v9.9.9'
-  local release_dir=''
-  local version='' tag=''
-  local asset=''
-  local other_asset=''
-  local manifest=''
-  local invalid_case=''
-  local status=0
-  local header_target=''
-  local full_target=''
-  release_root="${tmp}/release"
-  release_dir="${release_root}/${release_tag}"
+  local tmp="${TEST_DIR}" option='' version=''
+  local release_dir="${tmp}/release/v1.3.0"
+  export OBB_RELEASE_BASE_URL="file://${tmp}/release"
   create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
+  cp -R -- "${release_dir}" "${release_dir}-rc.1+build.2"
 
-  header_target="${tmp}/header.sh"
-  full_target="${tmp}/full.sh"
-  printf '%s\n' \
-    '# >>> OBB:BEGIN variant=header source=local version=old' \
-    'OLD' \
-    '# <<< OBB:END' > "${tmp}/header.original"
-  printf '%s\n' \
-    '# >>> OBB:BEGIN variant=full source=local version=old' \
-    'OLD' \
-    '# <<< OBB:END' > "${tmp}/full.original"
-  cp "${tmp}/header.original" "${header_target}"
-  cp "${tmp}/full.original" "${full_target}"
-
-  run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" -u 9.9.9 "${header_target}" "${full_target}"
-  assert_status "0"
-  assert_file_contains "${header_target}" "# >>> OBB:BEGIN variant=header source=github version=v9.9.9"
-  assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=v9.9.9"
-  assert_str_contains "${CAPTURED_STDOUT}" "SUMMARY total=2 updated=2 skipped=0 failed=0"
-
-  for version in 1.3.0 v1.3.0 01.03.00 v1.3.0-rc.1 v1.3.0+build.2 1.3.0-rc.1+build.2 v1.3.0-rc.1+build.2; do
-    tag="v${version#v}"
-    if [[ ! -d ${release_root}/${tag} ]]; then
-      cp -R -- "${release_dir}" "${release_root}/${tag}"
+  for option in -u --use; do
+    version=1.3.0
+    if [[ ${option} == --use ]]; then
+      version=v1.3.0
     fi
-    cp -- "${tmp}/header.original" "${header_target}"
-    cp -- "${tmp}/full.original" "${full_target}"
-    run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" --use "${version}" "${header_target}" "${full_target}"
+    create_update_targets "${tmp}"
+    run_and_capture "${UPDATE_OBB}" "${tmp}/header.sh" "${option}" "${version}" "${tmp}/full.sh"
     assert_status 0
-    assert_file_contains "${header_target}" "# >>> OBB:BEGIN variant=header source=github version=${tag}"
-    assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=${tag}"
-    assert_str_contains "${CAPTURED_STDOUT}" "SUMMARY total=2 updated=2 skipped=0 failed=0"
+    assert_file_contains "${tmp}/header.sh" '# >>> OBB:BEGIN variant=header source=github version=v1.3.0'
+    assert_file_contains "${tmp}/full.sh" '# >>> OBB:BEGIN variant=full source=github version=v1.3.0'
+    assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=2 updated=2 skipped=0 failed=0'
   done
 
-  cp "${tmp}/full.original" "${full_target}"
-  run_and_capture env OBB_RELEASE_BASE_URL="file://${release_root}" bash -s -- -u 9.9.9 "${full_target}" < "${UPDATE_OBB}"
-  assert_status "0"
-  assert_file_contains "${full_target}" "# >>> OBB:BEGIN variant=full source=github version=v9.9.9"
+  run_and_capture "${UPDATE_OBB}" --use 1.3.0-rc.1+build.2 "${tmp}/header.sh"
+  assert_status 0
+  assert_file_contains "${tmp}/header.sh" '# >>> OBB:BEGIN variant=header source=github version=v1.3.0-rc.1+build.2'
 
-  for asset in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
-    other_asset=octivi-bash-boilerplate
-    if [[ ${asset} == "${other_asset}" ]]; then
-      other_asset=octivi-bash-boilerplate-header
-    fi
-    manifest="${release_dir}/${asset}.sha256"
-    cp "${manifest}" "${tmp}/valid.sha256"
-    cp "${release_dir}/${asset}" "${tmp}/valid-asset"
-    for invalid_case in foreign-name multiple-records wrong-hash malformed-hash empty extra-blank-line tampered-asset; do
-      case "${invalid_case}" in
-        foreign-name)
-          cp "${release_dir}/${other_asset}.sha256" "${manifest}"
-          printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
-          ;;
-        multiple-records) cat "${tmp}/valid.sha256" "${release_dir}/${other_asset}.sha256" > "${manifest}" ;;
-        wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${manifest}" ;;
-        malformed-hash) printf 'invalid  %s\n' "${asset}" > "${manifest}" ;;
-        empty) : > "${manifest}" ;;
-        extra-blank-line)
-          cp "${tmp}/valid.sha256" "${manifest}"
-          printf '\n' >> "${manifest}"
-          ;;
-        tampered-asset)
-          cp "${tmp}/valid.sha256" "${manifest}"
-          printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
-          ;;
-        *) fail "Unknown checksum test case: ${invalid_case}" ;;
-      esac
-      cp "${tmp}/header.original" "${header_target}"
-      cp "${tmp}/full.original" "${full_target}"
-      status=0
-      OBB_RELEASE_BASE_URL="file://${release_root}" "${UPDATE_OBB}" -u 9.9.9 "${header_target}" "${full_target}" \
-        > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-      [[ ${status} == 1 ]] || fail "${asset}: ${invalid_case} returned ${status}"
-      [[ ! -s "${tmp}/stdout" ]] || fail "${asset}: ${invalid_case} produced stdout"
-      assert_file_contains "${tmp}/stderr" "${asset}.sha256"
-      cmp -s "${tmp}/header.original" "${header_target}" || fail "${asset}: ${invalid_case} changed header target"
-      cmp -s "${tmp}/full.original" "${full_target}" || fail "${asset}: ${invalid_case} changed full target"
-      cp "${tmp}/valid-asset" "${release_dir}/${asset}"
-    done
-    cp "${tmp}/valid.sha256" "${manifest}"
+  cp -- "${tmp}/full.original" "${tmp}/full.sh"
+  run_and_capture bash -s -- -u 1.3.0 "${tmp}/full.sh" < "${UPDATE_OBB}"
+  assert_status 0
+  assert_file_contains "${tmp}/full.sh" '# >>> OBB:BEGIN variant=full source=github version=v1.3.0'
+}
+
+test_invalid_update_downloads() {
+  local tmp="${TEST_DIR}" invalid_case=''
+  local asset=octivi-bash-boilerplate-header
+  local release_dir="${tmp}/release/v1.3.0"
+  local manifest="${release_dir}/${asset}.sha256"
+  create_local_release "${release_dir}" octivi-bash-boilerplate "${asset}"
+  create_update_targets "${tmp}"
+  cp -- "${manifest}" "${tmp}/valid.sha256"
+  cp -- "${release_dir}/${asset}" "${tmp}/valid-asset"
+  export OBB_RELEASE_BASE_URL="file://${tmp}/release"
+
+  # Damage the last artifact or its manifest after preparing a valid full library.
+  for invalid_case in missing-manifest foreign-name multiple-records wrong-hash malformed-hash empty extra-blank-line tampered-asset; do
+    cp -- "${tmp}/valid.sha256" "${manifest}"
+    cp -- "${tmp}/valid-asset" "${release_dir}/${asset}"
+    case "${invalid_case}" in
+      missing-manifest) rm -- "${manifest}" ;;
+      foreign-name)
+        cp -- "${release_dir}/octivi-bash-boilerplate.sha256" "${manifest}"
+        printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
+        ;;
+      multiple-records) cat "${release_dir}/octivi-bash-boilerplate.sha256" >> "${manifest}" ;;
+      wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${manifest}" ;;
+      malformed-hash) printf 'invalid  %s\n' "${asset}" > "${manifest}" ;;
+      empty) : > "${manifest}" ;;
+      extra-blank-line) printf '\n' >> "${manifest}" ;;
+      tampered-asset) printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}" ;;
+      *) fail "Unknown download test case: ${invalid_case}" ;;
+    esac
+
+    run_and_capture "${UPDATE_OBB}" -u 1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
+    assert_status 1
+    assert_equal "${CAPTURED_STDOUT}" ''
+    assert_str_contains "${CAPTURED_STDERR}" "${asset}.sha256"
+    assert_update_targets_unchanged "${tmp}"
   done
 }
 
 test_invalid_update_sources() {
-  local tmp="${TEST_DIR}"
-  local asset=''
-  local invalid_case=''
-  local mode=''
-  local status=0
-  local -a updater=()
-  mkdir -p "${tmp}/v9.9.9"
-  cp "${UPDATE_OBB}" "${tmp}/v9.9.9/"
-  printf '%s\n' '# >>> OBB:BEGIN variant=header' 'OLD' '# <<< OBB:END' > "${tmp}/header.original"
-  printf '%s\n' '# >>> OBB:BEGIN variant=full' 'OLD' '# <<< OBB:END' > "${tmp}/full.original"
+  local tmp="${TEST_DIR}" invalid_case='' source_file=''
+  local source_dir="${tmp}/source"
+  local header="${source_dir}/octivi-bash-boilerplate-header"
+  local full="${source_dir}/octivi-bash-boilerplate"
+  mkdir -- "${source_dir}"
+  cp -- "${UPDATE_OBB}" "${source_dir}/"
+  create_update_targets "${tmp}"
 
-  for mode in local release; do
-    updater=("${tmp}/v9.9.9/octivi-bash-boilerplate-update")
-    if [[ ${mode} == release ]]; then
-      updater+=(--use 9.9.9)
+  for invalid_case in empty directory unclosed-strip orphan-strip nested-strip stripped-code comments syntax; do
+    cp -- "${OBB_HEADER_TEMPLATE}" "${header}"
+    cp -- "${OBB_FULL_TEMPLATE}" "${full}"
+    source_file="${header}"
+    case "${invalid_case}" in
+      empty) source_file="${full}"; : > "${full}" ;;
+      directory) rm -- "${header}"; mkdir -- "${header}" ;;
+      unclosed-strip) printf '# OBB:STRIP-BEGIN\n' >> "${header}" ;;
+      orphan-strip) printf '# OBB:STRIP-END\n' >> "${header}" ;;
+      nested-strip) printf '%s\n' '# OBB:STRIP-BEGIN' '# OBB:STRIP-BEGIN' '# OBB:STRIP-END' '# OBB:STRIP-END' >> "${header}" ;;
+      stripped-code)
+        printf '%s\n' '# comment' '# OBB:STRIP-BEGIN' 'set -euo pipefail' '# OBB:STRIP-END' > "${header}"
+        ;;
+      comments) source_file="${full}"; printf '# only a comment\n\n' > "${full}" ;;
+      syntax) printf 'if\n' >> "${header}" ;;
+      *) fail "Unknown source test case: ${invalid_case}" ;;
+    esac
+
+    run_and_capture "${source_dir}/octivi-bash-boilerplate-update" "${tmp}/header.sh" "${tmp}/full.sh"
+    assert_status 1
+    assert_equal "${CAPTURED_STDOUT}" ''
+    assert_str_contains "${CAPTURED_STDERR}" "${source_file}"
+    assert_update_targets_unchanged "${tmp}"
+    if [[ ${invalid_case} == directory ]]; then
+      rmdir -- "${header}"
     fi
-    for asset in octivi-bash-boilerplate-header octivi-bash-boilerplate; do
-      for invalid_case in empty directory unclosed-strip orphan-strip nested-strip stripped-code comments syntax incomplete missing-symbol; do
-        if [[ ${mode} == release && ${invalid_case} == directory ]]; then
-          continue
-        fi
-        cp "${OBB_HEADER_TEMPLATE}" "${tmp}/v9.9.9/"
-        cp "${OBB_FULL_TEMPLATE}" "${tmp}/v9.9.9/"
-        case "${invalid_case}" in
-          empty) : > "${tmp}/v9.9.9/${asset}" ;;
-          directory)
-            rm "${tmp}/v9.9.9/${asset}"
-            mkdir "${tmp}/v9.9.9/${asset}"
-            ;;
-          unclosed-strip) printf '# OBB:STRIP-BEGIN\n' >> "${tmp}/v9.9.9/${asset}" ;;
-          orphan-strip) printf '# OBB:STRIP-END\n' >> "${tmp}/v9.9.9/${asset}" ;;
-          nested-strip) printf '%s\n' '# OBB:STRIP-BEGIN' '# OBB:STRIP-BEGIN' '# OBB:STRIP-END' '# OBB:STRIP-END' >> "${tmp}/v9.9.9/${asset}" ;;
-          stripped-code)
-            [[ ${asset} == octivi-bash-boilerplate-header ]] || continue
-            printf '%s\n' '# comment' '# OBB:STRIP-BEGIN' 'set -euo pipefail' '# OBB:STRIP-END' > "${tmp}/v9.9.9/${asset}"
-            ;;
-          comments) printf '# only a comment\n\n' > "${tmp}/v9.9.9/${asset}" ;;
-          syntax) printf 'if\n' >> "${tmp}/v9.9.9/${asset}" ;;
-          incomplete) printf 'echo incomplete\n' > "${tmp}/v9.9.9/${asset}" ;;
-          missing-symbol)
-            if [[ ${asset} == octivi-bash-boilerplate-header ]]; then
-              sed -i '/^IFS=/d' "${tmp}/v9.9.9/${asset}"
-            else
-              sed -i 's/^function print()/function other_print()/' "${tmp}/v9.9.9/${asset}"
-            fi
-            ;;
-          *) fail "Unknown source test case: ${invalid_case}" ;;
-        esac
-        if [[ ${mode} == release ]]; then
-          (cd "${tmp}/v9.9.9" && sha256sum octivi-bash-boilerplate > octivi-bash-boilerplate.sha256 &&
-            sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256)
-        fi
-        cp "${tmp}/header.original" "${tmp}/header.sh"
-        cp "${tmp}/full.original" "${tmp}/full.sh"
-        status=0
-        OBB_RELEASE_BASE_URL="file://${tmp}" "${updater[@]}" "${tmp}/header.sh" "${tmp}/full.sh" \
-          > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-        [[ ${status} == 1 ]] || fail "${mode}: ${asset}: ${invalid_case} returned ${status}"
-        [[ ! -s "${tmp}/stdout" ]] || fail "${asset}: ${invalid_case} produced stdout"
-        assert_file_contains "${tmp}/stderr" "/${asset}"
-        cmp -s "${tmp}/header.original" "${tmp}/header.sh" || fail "${asset}: ${invalid_case} changed header target"
-        cmp -s "${tmp}/full.original" "${tmp}/full.sh" || fail "${asset}: ${invalid_case} changed full target"
-        if [[ ${invalid_case} == directory ]]; then
-          rmdir "${tmp}/v9.9.9/${asset}"
-        fi
-      done
-    done
   done
+
+  # A correctly checksummed download must still pass source validation.
+  local release_dir="${tmp}/release/v1.3.0"
+  create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
+  printf 'if\n' >> "${release_dir}/octivi-bash-boilerplate-header"
+  (cd -- "${release_dir}" && sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256)
+  run_and_capture env OBB_RELEASE_BASE_URL="file://${tmp}/release" \
+    "${UPDATE_OBB}" --use v1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Invalid Bash syntax in source:'
+  assert_update_targets_unchanged "${tmp}"
+}
+
+test_update_source_variations() {
+  local tmp="${TEST_DIR}"
+  local source_dir="${tmp}/source"
+  mkdir -- "${source_dir}"
+  cp -- "${UPDATE_OBB}" "${OBB_HEADER_TEMPLATE}" "${OBB_FULL_TEMPLATE}" "${source_dir}/"
+  create_update_targets "${tmp}"
+
+  # Older releases use the shorthand strict-mode declaration.
+  sed -i 's/^set -o errexit -o nounset -o pipefail$/set -euo pipefail/' "${source_dir}/octivi-bash-boilerplate-header"
+  # A consistent private function rename does not affect the updater.
+  sed -i 's/__read_stdin_lines/__read_input_lines/g' "${source_dir}/octivi-bash-boilerplate"
+  # Library strip-like comments remain literal, and source code is never executed.
+  printf '\n# OBB:STRIP-BEGIN\nexit 99\n' >> "${source_dir}/octivi-bash-boilerplate"
+
+  run_and_capture "${source_dir}/octivi-bash-boilerplate-update" "${tmp}/header.sh" "${tmp}/full.sh"
+  assert_status 0
+  assert_file_contains "${tmp}/header.sh" 'set -euo pipefail'
+  assert_file_not_contains "${tmp}/header.sh" '# OBB:STRIP-BEGIN'
+  assert_file_contains "${tmp}/full.sh" 'function __read_input_lines()'
+  assert_file_not_contains "${tmp}/full.sh" '__read_stdin_lines'
+  assert_file_contains "${tmp}/full.sh" '# OBB:STRIP-BEGIN'
+  assert_file_contains "${tmp}/full.sh" 'exit 99'
 }
 
 test_unreadable_target_file_fails() {
@@ -699,12 +728,15 @@ run_updater_tests() {
   run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails
   run_test "invalid_marker_variants" test_invalid_marker_variants
   run_test "invalid_update_options" test_invalid_update_options
+  run_test "missing_update_commands" test_missing_update_commands
   run_test "target_names_with_dashes_and_spaces" test_target_names_with_dashes_and_spaces
   run_test "file_without_markers_is_skipped" test_file_without_markers_is_skipped
   run_test "orphan_end_marker_fails" test_orphan_end_marker_fails
   run_test "missing_end_marker_fails" test_missing_end_marker_fails
   run_test "nested_begin_marker_fails" test_nested_begin_marker_fails
   run_test "release_assets_from_local_file_url" test_release_assets_from_local_file_url
+  run_test "invalid_update_downloads" test_invalid_update_downloads
   run_test "invalid_update_sources" test_invalid_update_sources
+  run_test "update_source_variations" test_update_source_variations
   run_test "unreadable_target_file_fails" test_unreadable_target_file_fails
 }

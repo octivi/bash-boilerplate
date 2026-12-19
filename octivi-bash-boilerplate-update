@@ -10,6 +10,8 @@
 #/ Update inlined Octivi Bash Boilerplate blocks in one or more files.
 #/ Symbolic links are rejected. Changed files are replaced atomically.
 #/ Concurrent changes detected before replacement cause the target to fail.
+#/ Both sources are checked for Bash syntax, header strict mode and library main invocation.
+#/ Paired STRIP sections are removed from the header.
 #/
 #/ Options:
 #/   -u, --use VERSION         Use release assets from X.Y.Z or vX.Y.Z (e.g. v1.3.0)
@@ -86,40 +88,30 @@ verify_checksum_file() {
   fi
 }
 
-emit_block_source() {
-  local variant="$1"
-  local source_file="$2"
-
-  # Reject unmatched and nested strip markers. Older headers may omit them.
-  awk -v variant="${variant}" '
-    $0 == "# OBB:STRIP-BEGIN" {
-      if (strip) { invalid = 1; exit }
-      strip = 1
-      if (variant == "header") next
-    }
-    $0 == "# OBB:STRIP-END" {
-      if (!strip) { invalid = 1; exit }
-      strip = 0
-      if (variant == "header") next
-    }
-    variant != "header" || !strip { print }
-    END { if (strip || invalid) exit 1 }
-  ' "${source_file}"
-}
-
 prepare_block_source() {
   local variant="$1"
   local source_file="$2"
-  local payload="$3"
-  local symbol=''
+  local payload="${tmp_dir}/${variant}.payload"
 
   if [[ ! -f ${source_file} || ! -r ${source_file} || ! -s ${source_file} ]]; then
     error "Source must be a readable, nonempty regular file: ${source_file}"
     return 1
   fi
-  # The single awk command returns its status explicitly.
-  # shellcheck disable=SC2310
-  if ! emit_block_source "${variant}" "${source_file}" > "${payload}"; then
+  # Strip paired header sections and retain all library lines, ending each with LF.
+  if ! awk -v variant="${variant}" '
+    variant == "header" && $0 == "# OBB:STRIP-BEGIN" {
+      if (strip) { invalid = 1; exit }
+      strip = 1
+      next
+    }
+    variant == "header" && $0 == "# OBB:STRIP-END" {
+      if (!strip) { invalid = 1; exit }
+      strip = 0
+      next
+    }
+    !strip { print }
+    END { if (strip || invalid) exit 1 }
+  ' "${source_file}" > "${payload}"; then
     error "Cannot prepare source (invalid strip markers or read/write error): ${source_file}"
     return 1
   fi
@@ -128,29 +120,15 @@ prepare_block_source() {
     return 1
   fi
 
-  # Check the code shared by supported releases without executing the source.
+  # Recognize the header and library using code shared by supported releases.
   if [[ ${variant} == header ]]; then
     if ! grep -Eq '^[[:blank:]]*set[[:blank:]]+(-euo[[:blank:]]+pipefail|-o[[:blank:]]+errexit[[:blank:]]+-o[[:blank:]]+nounset[[:blank:]]+-o[[:blank:]]+pipefail)([[:blank:]]|$)' "${payload}"; then
       error "Incomplete header source (missing strict mode): ${source_file}"
       return 1
     fi
-    for symbol in __my_name __my_dir __my_path __my_args IFS; do
-      if ! grep -Eq "^[[:blank:]]*(readonly[[:blank:]]+.*)?${symbol}=" "${payload}"; then
-        error "Incomplete header source (missing ${symbol}): ${source_file}"
-        return 1
-      fi
-    done
-  else
-    for symbol in usage now __read_stdin_lines print error warning ok header spin die require_bash_version require_command require_root is_piped is_sourced is_interactive; do
-      if ! grep -Eq "^[[:blank:]]*(function[[:blank:]]+)?${symbol}[[:blank:]]*\\([[:blank:]]*\\)" "${payload}"; then
-        error "Incomplete full source (missing ${symbol}): ${source_file}"
-        return 1
-      fi
-    done
-    if ! grep -Eq '^[[:blank:]]*main[[:blank:]]+"\$@"' "${payload}"; then
-      error "Incomplete full source (missing main invocation): ${source_file}"
-      return 1
-    fi
+  elif ! grep -Eq '^[[:blank:]]*main[[:blank:]]+"\$@"' "${payload}"; then
+    error "Incomplete full source (missing main invocation): ${source_file}"
+    return 1
   fi
 }
 
@@ -417,22 +395,26 @@ main() {
   local requested_variant=''
   local source_name='local'
   local source_version='local'
-  local source_full_file=''
-  local source_header_file=''
+  local source_dir="${__my_dir}"
   local target=''
   local rc=0
   local updated_count=0
   local skipped_count=0
   local failed_count=0
   local total_count=0
-  local tag=''
   local base_url=''
+  local command='' artifact=''
+  local -a commands=(awk bash cat cmp cp dirname grep mktemp mv rm sed stat)
   declare -a targets=()
 
   while (( $# > 0 )); do
     case "$1" in
       -u|--use)
-        (( $# >= 2 )) || { error "Missing value for $1"; usage "${synopsis}"; return 2; }
+        if (( $# < 2 )); then
+          error "Missing value for $1"
+          usage "${synopsis}"
+          return 2
+        fi
         # The predicate returns the result of the regex match.
         # shellcheck disable=SC2310
         if ! valid_release_version "$2"; then
@@ -443,7 +425,11 @@ main() {
         shift 2
         ;;
       --variant)
-        (( $# >= 2 )) || { error "Missing value for $1"; usage "${synopsis}"; return 2; }
+        if (( $# < 2 )); then
+          error "Missing value for $1"
+          usage "${synopsis}"
+          return 2
+        fi
         if [[ $2 != full && $2 != header ]]; then
           error "Invalid --variant value: '$2'. Expected full or header."
           return 2
@@ -457,10 +443,8 @@ main() {
         ;;
       --)
         shift
-        while (( $# > 0 )); do
-          targets+=("$1")
-          shift
-        done
+        targets+=("$@")
+        break
         ;;
       -*)
         error "Unknown option: $1"
@@ -480,16 +464,18 @@ main() {
     return 2
   fi
 
-  require_command awk
-  require_command bash
-  require_command cat
-  require_command cp
-  require_command cmp
-  require_command grep
-  require_command mktemp
-  require_command mv
-  require_command sed
-  require_command stat
+  if [[ -n ${requested_version} ]]; then
+    commands+=(curl sha256sum)
+  elif [[ -z ${source_dir} ]]; then
+    error "Local OBB files require a script directory. Specify --use VERSION."
+    return 2
+  fi
+
+  for command in "${commands[@]}"; do
+    # The predicate returns the lookup status directly.
+    # shellcheck disable=SC2310
+    require_command "${command}" || die 1 "Cannot find ${command}"
+  done
 
   trap cleanup EXIT
   trap 'exit 129' HUP
@@ -498,38 +484,20 @@ main() {
   tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/${__my_name:-octivi-bash-boilerplate-update}.XXXXXX")"
 
   if [[ -n ${requested_version} ]]; then
-    require_command curl
-    require_command sha256sum
-
-    tag="${requested_version}"
-    if [[ ${tag} != v* ]]; then
-      tag="v${tag}"
-    fi
-    base_url="${OBB_RELEASE_BASE_URL:-${__release_base_default}}"
+    source_version="v${requested_version#v}"
+    base_url="${OBB_RELEASE_BASE_URL:-${__release_base_default}}/${source_version}"
     source_name='github'
-    source_version="${tag}"
-    source_full_file="${tmp_dir}/octivi-bash-boilerplate"
-    source_header_file="${tmp_dir}/octivi-bash-boilerplate-header"
+    source_dir="${tmp_dir}"
 
-    download_asset "${base_url}/${tag}/octivi-bash-boilerplate" "${source_full_file}"
-    download_asset "${base_url}/${tag}/octivi-bash-boilerplate.sha256" "${tmp_dir}/octivi-bash-boilerplate.sha256"
-    download_asset "${base_url}/${tag}/octivi-bash-boilerplate-header" "${source_header_file}"
-    download_asset "${base_url}/${tag}/octivi-bash-boilerplate-header.sha256" "${tmp_dir}/octivi-bash-boilerplate-header.sha256"
-
-    verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate"
-    verify_checksum_file "${tmp_dir}" "octivi-bash-boilerplate-header"
-  elif [[ -n ${__my_dir} ]]; then
-    source_full_file="${__my_dir}/octivi-bash-boilerplate"
-    source_header_file="${__my_dir}/octivi-bash-boilerplate-header"
-  else
-    error "Local OBB files require a script directory. Specify --use VERSION."
-    return 2
+    for artifact in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
+      download_asset "${base_url}/${artifact}" "${source_dir}/${artifact}"
+      download_asset "${base_url}/${artifact}.sha256" "${source_dir}/${artifact}.sha256"
+      verify_checksum_file "${source_dir}" "${artifact}"
+    done
   fi
 
-  prepare_block_source full "${source_full_file}" "${tmp_dir}/full.payload"
-  prepare_block_source header "${source_header_file}" "${tmp_dir}/header.payload"
-  source_full_file="${tmp_dir}/full.payload"
-  source_header_file="${tmp_dir}/header.payload"
+  prepare_block_source full "${source_dir}/octivi-bash-boilerplate"
+  prepare_block_source header "${source_dir}/octivi-bash-boilerplate-header"
 
   for target in "${targets[@]}"; do
     # Even after --, sed and cmp interpret a lone dash as standard input.
@@ -553,7 +521,7 @@ main() {
     rc=0
     # Inspect the per-file outcome before continuing with the next target.
     # shellcheck disable=SC2310
-    process_marked_blocks "${target}" "${requested_variant}" "${source_name}" "${source_version}" "${source_full_file}" "${source_header_file}" || rc=$?
+    process_marked_blocks "${target}" "${requested_variant}" "${source_name}" "${source_version}" "${tmp_dir}/full.payload" "${tmp_dir}/header.payload" || rc=$?
     cleanup_target
     if (( rc == 0 )); then
       ok "UPDATED ${target} (mode=marked, source=${source_name}, version=${source_version})"

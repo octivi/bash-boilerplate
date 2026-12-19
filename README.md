@@ -251,6 +251,11 @@ When `-u/--use` is set, the script downloads release assets and verifies their `
 before updating any target files. This option is required when the updater itself runs from
 standard input or via `bash -c` because it has no directory to search for local OBB files.
 
+For both local and downloaded sources, the updater prepares the two blocks before changing any
+target. It checks readability, Bash syntax, strict mode in the header and the library's
+`main "$@"` invocation. It removes paired STRIP sections from the header and retains the library
+contents. The library's test suite verifies its API.
+
 For official releases, `--use` accepts three dot-separated decimal numbers with an optional lowercase
 `v` prefix (for example, `1.3.0` or `v1.3.0`). Like the installer, the updater accepts leading zeros
 for compatibility with older tags. New official release tags created by `scripts/release` require
