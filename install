@@ -10,6 +10,8 @@
 #
 # Usage: [OBB_VERSION=version] bash install
 # OBB_VERSION defaults to latest.
+# All artifacts are verified before installation. A write failure can leave a
+# partial installation and destroy the previous copy of the affected file.
 
 # >>> OBB:BEGIN variant=header source=local version=local
 ################################################################################
@@ -35,9 +37,6 @@ IFS=$'\n\t'
 # <<< OBB:END
 
 tmp_dir=''
-install_pid=''
-install_starting=false
-pending_signal=0
 
 verify_checksum_file() {
   local artifact="$1"
@@ -58,120 +57,17 @@ verify_checksum_file() {
   }
 }
 
-# These functions run together in a separate Bash process with installation privileges.
-finish_install() {
-  local status="$1"
-  local artifact=''
-  local rollback_failed=false
-
-  trap '' HUP INT TERM
-  if (( status != 0 )); then
-    printf 'Installation failed (status %s); restoring previous files.\n' "${status}" >&2
-    for artifact in "${attempted[@]}"; do
-      # Renames within the destination filesystem consume the staged file.
-      if [[ -e "${transaction}/new/${artifact}" ]]; then
-        continue
-      fi
-      if [[ -e "${transaction}/backup/${artifact}" ]]; then
-        if mv -fT -- "${transaction}/backup/${artifact}" "${destination}/${artifact}"; then
-          continue
-        fi
-      elif rm -f -- "${destination}/${artifact}"; then
-        continue
-      fi
-      printf 'Failed to restore installation path: %s\n' "${destination}/${artifact}" >&2
-      rollback_failed=true
-    done
-  fi
-
-  if "${rollback_failed}"; then
-    printf 'Installation recovery files retained at %s\n' "${transaction}" >&2
-  elif ! rm -rf -- "${transaction}"; then
-    printf 'Failed to remove installation directory: %s\n' "${transaction}" >&2
-    if (( status == 0 )); then
-      status=1
-    fi
-  fi
-  exit "${status}"
-}
-
-install_release() {
-  # Global state belongs to this dedicated process and is available to its EXIT trap.
-  destination="$1"
-  source_dir="$2"
-  shift 2
-  artifacts=("$@")
-  attempted=()
-  transaction="${destination}/.obb-install"
-  local artifact='' target='' mode='' interrupted=0
-
-  # Defer handled signals while acquiring the directory, until cleanup is armed.
-  trap 'interrupted=129' HUP
-  trap 'interrupted=130' INT
-  trap 'interrupted=143' TERM
-  # A single transaction directory also excludes concurrent installers.
-  if ! mkdir -m 0700 -- "${transaction}"; then
-    printf 'Cannot create installation directory: %s\n' "${transaction}" >&2
-    exit 1
-  fi
-  trap 'finish_install "$?"' EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  if (( interrupted != 0 )); then
-    exit "${interrupted}"
-  fi
-  mkdir -- "${transaction}/new" "${transaction}/backup"
-
-  for artifact in "${artifacts[@]}"; do
-    target="${destination}/${artifact}"
-    if [[ -L "${target}" || ( -e "${target}" && ! -f "${target}" ) ]]; then
-      printf 'Invalid installation path: %s\n' "${target}" >&2
-      exit 1
-    fi
-    if [[ -e "${target}" ]]; then
-      # Keep the original inode, including ownership, permissions and extended attributes.
-      ln -T -- "${target}" "${transaction}/backup/${artifact}"
-    fi
-    mode=0644
-    if [[ ${artifact} == octivi-bash-boilerplate-update ]]; then
-      mode=0755
-    fi
-    install -m "${mode}" -- "${source_dir}/${artifact}" "${transaction}/new/${artifact}"
-  done
-
-  for artifact in "${artifacts[@]}"; do
-    # Record the attempt before renaming, so a signal immediately after mv is recoverable.
-    attempted+=("${artifact}")
-    mv -fT -- "${transaction}/new/${artifact}" "${destination}/${artifact}"
-  done
-  exit 0
-}
-
-interrupt_install() {
-  local status="$1"
-  if "${install_starting}"; then
-    pending_signal="${status}"
-    return
-  fi
-  trap '' HUP INT TERM
-  if [[ -n ${install_pid} ]]; then
-    kill -TERM "${install_pid}" 2>/dev/null || true
-    wait "${install_pid}" || true
-  fi
-  printf 'Installation interrupted (status %s).\n' "${status}" >&2
-  exit "${status}"
-}
-
 main() {
   local version="${OBB_VERSION:-latest}"
   local repo_url="https://github.com/octivi/bash-boilerplate"
-  local artifact=''
+  local destination="/usr/local/share"
+  local artifact='' target='' mode='' status=0
   local -a artifacts=(octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update)
-  local -a install_command=(bash)
+  local -a install_command=(install)
 
   if (( $# > 0 )); then
     printf 'Usage: [OBB_VERSION=version] bash install\n' >&2
+    printf 'A failed write may leave a partial installation and destroy the previous file.\n' >&2
     exit 2
   fi
 
@@ -188,9 +84,9 @@ main() {
 
   tmp_dir="$(mktemp -d)"
   trap 'rm -rf -- "${tmp_dir}"' EXIT
-  trap 'interrupt_install 129' HUP
-  trap 'interrupt_install 130' INT
-  trap 'interrupt_install 143' TERM
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   CDPATH='' cd -- "${tmp_dir}"
   tmp_dir="${PWD}"
 
@@ -204,21 +100,32 @@ main() {
     fi
   done
 
+  # Reject collisions at every destination before installing any file.
+  for artifact in "${artifacts[@]}"; do
+    target="${destination}/${artifact}"
+    if [[ -L ${target} || ( -e ${target} && ! -f ${target} ) ]]; then
+      printf 'Invalid installation path: %s\n' "${target}" >&2
+      exit 1
+    fi
+  done
+
   if (( EUID != 0 )); then
-    install_command=(sudo bash)
+    install_command=(sudo install)
   fi
-  # Use an interruptible wait so a signal to the installer is relayed to the privileged process.
-  install_starting=true
-  "${install_command[@]}" -c "set -euo pipefail
-$(declare -f finish_install install_release)
-install_release \"\$@\"" _ /usr/local/share "${tmp_dir}" "${artifacts[@]}" <&0 &
-  install_pid=$!
-  install_starting=false
-  if (( pending_signal != 0 )); then
-    interrupt_install "${pending_signal}"
-  fi
-  wait "${install_pid}"
-  install_pid=''
+  for artifact in "${artifacts[@]}"; do
+    target="${destination}/${artifact}"
+    mode=0644
+    if [[ ${artifact} == octivi-bash-boilerplate-update ]]; then
+      mode=0755
+    fi
+    # Install to the exact file path, even if a directory appears there.
+    "${install_command[@]}" -T -m "${mode}" -- "${tmp_dir}/${artifact}" "${target}" || {
+      status=$?
+      printf 'Cannot install %s (status %s). Installation may be incomplete.\n' "${target}" "${status}" >&2
+      printf 'Retry with: curl -fsSL %s/releases/latest/download/install | OBB_VERSION=%s bash\n' "${repo_url}" "${version}" >&2
+      exit "${status}"
+    }
+  done
   printf 'Octivi Bash Boilerplate %s installed.\n' "${version}"
 }
 

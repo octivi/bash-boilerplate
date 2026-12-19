@@ -49,7 +49,7 @@ earlier versions.
   `mv`, `rm`), `awk`, `grep` and `cmp` (from diffutils), plus `sed` for help from a script file.
   In particular, it uses GNU `cp --attributes-only --preserve=mode,ownership,xattr` and `mv -T`.
 - **Installer:** Bash 4.4 or newer, `awk` and GNU coreutils (`basename`, `dirname`, `install`,
-  `ln`, `mkdir`, `mktemp`, `mv`, `rm`, `sha256sum`), including `ln -T` and `mv -T`. Installation
+  `mktemp`, `rm`, `sha256sum`), including `install -T`. Installation
   also requires permission to write to `/usr/local/share`, using `sudo` when run as a non-root user.
 - **Downloading releases:** `curl` with support for the download URL scheme (HTTPS for GitHub)
   and `sha256sum` for checksum verification. The updater only needs these when using `-u/--use`.
@@ -86,17 +86,15 @@ The installer verifies the SHA256 checksums of all three OBB files before instal
 `/usr/local/share` (using `sudo` if needed). Checksums downloaded from the same source verify file
 integrity but do not authenticate the publisher.
 
-The installer prepares the complete set of files in `/usr/local/share/.obb-install` before replacing
-any installed file. Existing regular files are backed up using hard links, and each replacement is
-an atomic rename. If a replacement fails or the installer handles an interruption before completing
-the installation, it restores the previous files and removes files added during a failed first
-installation. Other installers are excluded while the transaction directory exists.
+The installer downloads all three files into a private temporary directory and checks their
+checksums, non-empty contents and Bash syntax before writing any destination file. It rejects
+destination paths that are symbolic links or non-regular files. It then installs each file
+individually using `install -T`, with mode 0644 for the library and header and 0755 for the updater.
 
-A sudden termination (such as SIGKILL or power loss) can leave a partially installed set and the
-transaction directory. If restoration fails, the installer reports the affected paths and retains
-the recovery files. Inspect the remaining files in `.obb-install/backup` and restore the old set
-before removing the transaction directory and retrying. Readers can observe intermediate versions
-during the individual renames.
+A write failure or interruption may leave a partially installed set, and the previous copy of
+the file being written may be lost. On a write failure the installer reports the affected path
+and a retry command with the resolved `OBB_VERSION`. Retry after correcting the cause to install
+the complete release. Run one installer at a time.
 
 ### Ansible
 
