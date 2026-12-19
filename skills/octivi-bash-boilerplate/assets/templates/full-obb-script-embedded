@@ -150,13 +150,8 @@ readonly __c_error="${__c_red}"
 readonly __c_warning="${__c_yellow}"
 readonly __c_ok="${__c_green}"
 
-################################################################################
-# Print help message
-#
+# Print '#/' comments or fallback help to stderr, returning nonzero on failure.
 # Usage: usage [fallback_help]
-#
-# Outputs: '#/' comments from the script or fallback help when there is no file
-################################################################################
 function usage() {
   local help_text=''
   if [[ -z ${__my_path:-} ]]; then
@@ -167,29 +162,21 @@ function usage() {
     printf '%s\n' "$1" >&2
     return
   fi
+  # Extract the help lines without their comment prefixes.
   help_text="$(sed -n 's|^#/.\{0,1\}||p' "${__my_path}")" || return
   printf "%b\n" "${help_text}" >&2
 }
 
-################################################################################
-# Output current timestamp in ISO 8601 format (2020-02-11T08:56:00+0000) to stdout
-#
+# Print the current ISO 8601 timestamp (2020-02-11T08:56:00+0000) to stdout.
 # Usage: now
 #        echo "$(now)"
-#
-# Outputs: timestamp
-################################################################################
 function now() {
   printf '%(%Y-%m-%dT%H:%M:%S%z)T' -1
 }
 
-################################################################################
-# Read lines from stdin and call a function for each line
-#
+# Call a function for each input line, including empty lines and a final line without LF.
 # Usage: __read_stdin_lines <function_name>
-#
-# Returns: 0 when all calls succeed, otherwise the last nonzero callback status
-################################################################################
+# Returns: 0 when all calls succeed, otherwise the last nonzero callback status.
 function __read_stdin_lines() {
   local func="$1" line status=0
   while IFS= read -r line || [[ -n ${line} ]]; do
@@ -198,14 +185,10 @@ function __read_stdin_lines() {
   return "${status}"
 }
 
-################################################################################
-# Output timestamp and message to stdout
-#
+# Print a timestamped message to stdout, joining literal arguments with single spaces.
+# With no arguments and piped stdin, print one message per input line.
 # Usage: echo "message to print on stdout" | print
 #        print [message to print on stdout]
-#
-# Outputs: timestamp and message
-################################################################################
 function print() {
   local timestamp='' IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
@@ -218,65 +201,54 @@ function print() {
   printf '%s %s\n' "${timestamp}" "$*"
 }
 
-################################################################################
-# Print error message to stderr
-#
+# Format a labelled message with the configured color and pass it to print.
+# Usage: __print_labelled <label> <color> [message ...]
+function __print_labelled() {
+  local label="$1" color="$2" IFS=' '
+  shift 2
+  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then
+    print "${color}${label}: $*${__c_rst}"
+  else
+    print "${label}: $*"
+  fi
+}
+
+# Print a timestamped ERROR message to stderr.
 # Usage: echo "message to print on stderr" | error
 #        error [message to print on stderr]
-#
-# Outputs: message
-################################################################################
 function error() {
-  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines error
     return
   fi
-  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_error}ERROR: $*${__c_rst}" 1>&2; else print "ERROR: $*" 1>&2; fi
+  __print_labelled ERROR "${__c_error}" "$@" >&2
 }
 
-################################################################################
-# Print warning message to stderr
-#
+# Print a timestamped WARN message to stderr.
 # Usage: echo "message to print on stderr" | warning
 #        warning [message to print on stderr]
-#
-# Outputs: message
-################################################################################
 function warning() {
-  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines warning
     return
   fi
-  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_warning}WARN: $*${__c_rst}" 1>&2; else print "WARN: $*" 1>&2; fi
+  __print_labelled WARN "${__c_warning}" "$@" >&2
 }
 
-################################################################################
-# Print OK message to stdout
-#
+# Print a timestamped OK message to stdout.
 # Usage: echo "message to print on stdout" | ok
 #        ok [message to print on stdout]
-#
-# Outputs: message
-################################################################################
 function ok() {
-  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines ok
     return
   fi
-  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_ok}OK: $*${__c_rst}"; else print "OK: $*"; fi
+  __print_labelled OK "${__c_ok}" "$@"
 }
 
-################################################################################
-# Print a bigger header to stdout
-#
+# Print a three-line timestamped heading to stdout.
 # Usage: echo "header to print on stdout" | header
-#        header [header to print on stdout]
-#
-# Outputs: header
-################################################################################
+#        header [message to print on stdout]
 function header() {
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines header
@@ -365,82 +337,60 @@ function stop_spin() {
   esac
 }
 
-################################################################################
-# Print an optional message and exit with either the given status or that of the most recent command
-#
+# Print an optional message and exit with the given or previous command status.
+# Messages go to stdout for status 0 and stderr for other statuses.
 # Based on https://mywiki.wooledge.org/BashFAQ/101
-#
 # Usage: some_command || die [status code] [message to print on exit]
 #        die [status code] [message to print on exit]
-#
-# Outputs: message
-################################################################################
 function die() {
-  # Get the exit code of the most recent command.
+  # Capture the previous command status before inspecting arguments.
   local ret=$?
 
-  # At least one argument and it is a number, use as an exit code
-  if (( $# > 0 )) && [[ $1 =~ ^[0-9]+$ ]]; then ret="$1"; shift; fi
+  if (( $# > 0 )) && [[ $1 =~ ^[0-9]+$ ]]; then
+    ret="$1"
+    shift
+  fi
 
-  # Still at least one argument, use all of them as a message
-  if (( $# > 0 )); then if (( ret != 0 )); then error "$@"; else print "$@"; fi; fi
+  if (( $# > 0 )); then
+    if (( ret != 0 )); then
+      error "$@"
+    else
+      print "$@"
+    fi
+  fi
   exit "${ret}"
 }
 
-################################################################################
-# Check if this instance of bash version is at least X.Y
-#
-# Usage: require_bash_version [major] [minor]
+# Return 0 if Bash meets the requested major and minor version, or 1 if it is older.
+# Usage: require_bash_version <major> <minor>
 #        require_bash_version 4 4 || die 2 "At least Bash 4.4 is required"
-#
-# Returns: 0 if bash version is at least required; 1 if bash version is older
-################################################################################
 function require_bash_version() {
   (( BASH_VERSINFO[0] > $1 || (BASH_VERSINFO[0] == $1 && BASH_VERSINFO[1] >= $2) ))
 }
 
-################################################################################
-# Check if required command is available
-#
-# Usage: require_command [required command] || die 2 "Cannot find 'X'. Install 'xxx' package"
-#        require_command [required command] || die 2
-#
-# Returns: 0 if required command is available; 1 if required command is not available
-################################################################################
+# Return 0 if the requested command can be found in PATH, or 1 if unavailable.
+# Usage: require_command <required command>
+#        require_command curl || die 2 "Cannot find 'curl'. Install 'curl' package"
+#        require_command curl || die 2
 function require_command() {
   type -P "$1" > /dev/null
 }
 
-################################################################################
-# Check if script is being run by root user
-#
+# Return 0 if the effective user is root, or 1 otherwise.
 # Usage: require_root || die 2 "This script must be run as root"
 #        require_root && die 2 "This script must not be run as root"
-#
-# Returns: 0 if being run as root; 1 if not being run as root
-################################################################################
 function require_root() {
   (( EUID == 0 ))
 }
 
-################################################################################
-# Check if script is piped
-#
+# Return 0 if stdout is not a terminal, including pipes and file redirection. Return 1 otherwise.
 # Usage: is_piped
-#
-# Returns: 0 if output is piped; 1 if output is not piped
-################################################################################
 function is_piped() {
   [[ ! -t 1 ]]
 }
 
-################################################################################
-# Check if script is sourced
-#
+# Return 0 if the current call stack contains a source frame, or 1 otherwise.
 # Usage: is_sourced
-#
-# Returns: 0 if being sourced; 1 if not being sourced
-#################################################################################
 function is_sourced() {
   # Bash adds a source frame for both "source" and ".".
   local frame
@@ -452,24 +402,25 @@ function is_sourced() {
   return 1
 }
 
-################################################################################
-# Check if script is interactive
-#
+# Return 0 for an interactive shell or terminal stdin, or 1 otherwise.
 # Based on https://mywiki.wooledge.org/BashFAQ/109
-#
 # Usage: is_interactive
-#
-# Returns: 0 if interactive; 1 if not interactive
-#################################################################################
 function is_interactive() {
   [[ $- == *i* || -t 0 ]]
 }
 
 # Minimum supported Bash version for Octivi Bash Boilerplate is Bash 4.4
 # shellcheck disable=SC2310
-require_bash_version 4 4 || { echo "At least Bash 4.4 is required"; is_sourced && return 2 || exit 2; }
+if ! require_bash_version 4 4; then
+  echo "At least Bash 4.4 is required"
+  # shellcheck disable=SC2310
+  if is_sourced; then
+    return 2
+  fi
+  exit 2
+fi
 
-# Disable colors if script is piped
+# Disable colors when stdout is not a terminal.
 # shellcheck disable=SC2310
 if is_piped; then
   NO_COLOR=1

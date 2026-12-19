@@ -198,147 +198,115 @@ test_readme_examples() {
   [[ ! -s ${tmp}/stdout && ! -s ${tmp}/stderr ]] || fail 'Unexpected full-source example output'
 }
 
+prepare_logging_probes() {
+  local probe="${TEST_DIR}/logger"
+  cp "${OBB_HEADER_TEMPLATE}" "${probe}-embedded"
+  cat <<'EOF' >> "${probe}-embedded"
+main() {
+  now() { builtin printf 'TIME'; }
+  case "$1" in
+    fail-first-write)
+      shift
+      local writes=0
+      # Simulate one failed write after emitting its bytes.
+      printf() {
+        builtin printf "$@" || return
+        (( ++writes != 1 )) || return 73
+      }
+      ;;
+    check-input)
+      shift
+      local line=''
+      "$@"
+      IFS= read -r line
+      [[ ${line} == ignored && ${IFS} == $'\n\t' ]]
+      return
+      ;;
+    inherited-status)
+      # Disable errexit here so a die that returns would reach the next command.
+      (exit 73) || die "${@:2}" || :
+      builtin printf 'UNREACHABLE\n'
+      return
+      ;;
+    die)
+      die "${@:2}" || :
+      builtin printf 'UNREACHABLE\n'
+      return
+      ;;
+  esac
+  "$@"
+  [[ ${IFS} == $'\n\t' ]]
+}
+EOF
+  cp "${probe}-embedded" "${probe}-source"
+  cat <<'EOF' >> "${probe}-source"
+source "${OBB_PATH}"
+main "$@"
+EOF
+  cat "${OBB_FULL_TEMPLATE}" >> "${probe}-embedded"
+}
+
+run_logger_pipeline() {
+  local input="$1"
+  shift
+  # Run an independent Bash process so capturing its status preserves strict mode.
+  printf '%s' "${input}" | bash "$@"
+}
+
 test_logging_pipelines() {
-  local tmp="${TEST_DIR}" logger scenario input status expected_status line stream other_stream
-  local -a lines=()
-
-  # Use a fixed timestamp and disable colors so both streams can be compared byte for byte.
-  # shellcheck disable=SC2329
-  now() { printf 'TIME'; }
-  export NO_COLOR=1
+  local probe="${TEST_DIR}/logger-source"
+  local input=$'\tfirst\t\n\n second \nback\\c 100%'
+  export OBB_PATH="${OBB_FULL_TEMPLATE}" NO_COLOR=1
   unset FORCE_COLOR
+  prepare_logging_probes
 
-  for logger in print error warning ok header; do
-    stream=stdout
-    other_stream=stderr
-    if [[ ${logger} == error || ${logger} == warning ]]; then
-      stream=stderr
-      other_stream=stdout
-    fi
+  assert_process_output 0 $'TIME first\nTIME second\n' '' run_logger_pipeline $'first\nsecond\n' "${probe}" print
+  assert_process_output 0 $'TIME solo\n' '' run_logger_pipeline solo "${probe}" print
+  assert_process_output 0 $'TIME \tfirst\t\nTIME \nTIME  second \nTIME back\\c 100%\n' '' run_logger_pipeline "${input}" "${probe}" print
+  assert_process_output 0 '' '' run_logger_pipeline '' "${probe}" print
+  assert_process_output 0 $'TIME \n' '' run_logger_pipeline $'ignored\n' "${probe}" check-input print ''
+  assert_process_output 73 $'TIME first\nTIME second\n' '' run_logger_pipeline $'first\nsecond' "${probe}" fail-first-write print
 
-    for scenario in terminated unterminated solo whitespace literal empty failure arguments; do
-      expected_status=0
-      case "${scenario}" in
-        terminated) input=$'first\nsecond\n'; lines=(first second) ;;
-        unterminated) input=$'first\nsecond'; lines=(first second) ;;
-        solo) input=solo; lines=(solo) ;;
-        whitespace) input=$'\tfirst\t\n\n second \n'; lines=($'\tfirst\t' '' ' second ') ;;
-        literal) input=$'dir\\cache\nback\\nslash 100%\n'; lines=('dir\cache' 'back\nslash 100%') ;;
-        empty) input=''; lines=() ;;
-        failure) input=$'first\nsecond\n'; lines=(first second); expected_status=73 ;;
-        arguments) input=$'ignored\n'; lines=(direct) ;;
-        *) fail "Unknown logging test case: ${scenario}" ;;
-      esac
+  assert_process_output 0 '' $'TIME ERROR: \tfirst\t\nTIME ERROR: \nTIME ERROR:  second \nTIME ERROR: back\\c 100%\n' run_logger_pipeline "${input}" "${probe}" error
+  assert_process_output 0 '' '' run_logger_pipeline '' "${probe}" error
+  assert_process_output 0 '' $'TIME ERROR: \n' run_logger_pipeline $'ignored\n' "${probe}" check-input error ''
+  assert_process_output 73 '' $'TIME ERROR: first\nTIME ERROR: second\n' run_logger_pipeline $'first\nsecond' "${probe}" fail-first-write error
 
-      : > "${tmp}/expected"
-      for line in "${lines[@]}"; do
-        case "${logger}" in
-          print) printf 'TIME %s\n' "${line}" ;;
-          error) printf 'TIME ERROR: %s\n' "${line}" ;;
-          warning) printf 'TIME WARN: %s\n' "${line}" ;;
-          ok) printf 'TIME OK: %s\n' "${line}" ;;
-          header) printf 'TIME ##########\nTIME # %s\nTIME ##########\n' "${line}" ;;
-          *) fail "Unknown logger: ${logger}" ;;
-        esac
-      done >> "${tmp}/expected"
-
-      # Run the pipeline independently so collecting its status cannot suppress errexit.
-      (
-        printf '%s' "${input}" | (
-          if [[ ${scenario} == failure ]]; then
-            # Emit the first message but simulate a failed write on that line.
-            # shellcheck disable=SC2329
-            printf() {
-              # Forward the original printf format and arguments.
-              # shellcheck disable=SC2059
-              builtin printf "$@" || return
-              [[ ${!#} != *first* ]] || return 73
-            }
-          fi
-          if [[ ${scenario} == arguments ]]; then
-            "${logger}" direct
-            IFS= read -r line
-            [[ ${line} == ignored ]]
-          else
-            "${logger}"
-          fi
-        )
-      ) > "${tmp}/stdout" 2> "${tmp}/stderr" &
-      status=0
-      wait "$!" || status=$?
-
-      [[ ${status} == "${expected_status}" ]] || fail "${logger}: ${scenario} status ${status}, expected ${expected_status}"
-      diff -u "${tmp}/expected" "${tmp}/${stream}" || fail "${logger}: ${scenario} output"
-      [[ ! -s "${tmp}/${other_stream}" ]] || fail "${logger}: ${scenario} unexpected output on ${other_stream}"
-    done
-  done
+  assert_process_output 73 $'TIME ##########\nTIME # first\nTIME ##########\n' '' bash "${probe}" fail-first-write header first
 }
 
 test_logging_literal_arguments() {
-  local tmp="${TEST_DIR}" logger mode stream other_stream status prefix reset expected
-  local -a args=('dir\cache' 'literal\n' '100%' '' $'real\nnewline' 'two words')
-  local message=$'dir\\cache literal\\n 100%  real\nnewline two words'
+  local probe mode
+  local -a args=('dir\cache' 'literal\n' '\c' '100%' '' $'real\nnewline' 'two words')
+  local message=$'dir\\cache literal\\n \\c 100%  real\nnewline two words'
+  export OBB_PATH="${OBB_FULL_TEMPLATE}"
+  prepare_logging_probes
 
-  # shellcheck disable=SC2329
-  now() { printf 'TIME'; }
-  for mode in no_color force_color; do
-    export NO_COLOR=1
-    unset FORCE_COLOR
-    if [[ ${mode} == force_color ]]; then
-      export FORCE_COLOR=1
-    fi
-    for logger in print error warning ok header die_error die_success die_inherited; do
-      stream=stdout
-      other_stream=stderr
-      status=0
-      prefix='' reset=''
-      case "${logger}" in
-        error|die_error|die_inherited) prefix='ERROR: ' ;;
-        warning) prefix='WARN: ' ;;
-        ok) prefix='OK: ' ;;
-        *) ;;
-      esac
-      case "${logger}" in
-        error|warning|die_error|die_inherited) stream=stderr; other_stream=stdout ;;
-        *) ;;
-      esac
-      if [[ ${mode} == force_color ]]; then
-        case "${logger}" in
-          error|die_error|die_inherited) prefix=$'\x1b[0;31m'"${prefix}"; reset=$'\x1b[0m' ;;
-          warning) prefix=$'\x1b[0;33m'"${prefix}"; reset=$'\x1b[0m' ;;
-          ok) prefix=$'\x1b[0;32m'"${prefix}"; reset=$'\x1b[0m' ;;
-          *) ;;
-        esac
-      fi
-      if [[ ${logger} == header ]]; then
-        printf 'TIME ##########\nTIME # %s\nTIME ##########\n' "${message}" > "${tmp}/expected"
-      else
-        printf 'TIME %s%s%s\n' "${prefix}" "${message}" "${reset}" > "${tmp}/expected"
-      fi
+  # Both full integration modes must match the same messages, streams and statuses.
+  for mode in source embedded; do
+    probe="${TEST_DIR}/logger-${mode}"
+    unset NO_COLOR FORCE_COLOR
+    assert_process_output 0 "TIME ${message}"$'\n' '' bash "${probe}" print "${args[@]}"
+    assert_process_output 0 '' "TIME ERROR: ${message}"$'\n' bash "${probe}" error "${args[@]}"
+    assert_process_output 0 '' "TIME WARN: ${message}"$'\n' bash "${probe}" warning "${args[@]}"
+    assert_process_output 0 "TIME OK: ${message}"$'\n' '' bash "${probe}" ok "${args[@]}"
+    assert_process_output 0 $'TIME ##########\nTIME # '"${message}"$'\nTIME ##########\n' '' bash "${probe}" header "${args[@]}"
+    assert_process_output 0 "TIME ${message}"$'\n' '' bash "${probe}" die 0 "${args[@]}"
+    assert_process_output 42 '' "TIME ERROR: ${message}"$'\n' bash "${probe}" die 42 "${args[@]}"
+    assert_process_output 73 '' "TIME ERROR: ${message}"$'\n' bash "${probe}" inherited-status "${args[@]}"
+    assert_process_output 42 '' '' bash "${probe}" die 42
+    assert_process_output 73 '' '' bash "${probe}" inherited-status
 
-      case "${logger}" in
-        die_error)
-          (die 42 "${args[@]}") > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-          expected=42 ;;
-        die_success)
-          (die 0 "${args[@]}") > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-          expected=0 ;;
-        die_inherited)
-          # Collect the status with errexit suppressed so a returning die reaches printf.
-          (
-            (exit 73) || die "${args[@]}"
-            printf 'UNREACHABLE\n'
-          ) > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-          expected=73 ;;
-        *)
-          "${logger}" "${args[@]}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-          expected=0 ;;
-      esac
-      assert_equal "${status}" "${expected}"
-      diff -u "${tmp}/expected" "${tmp}/${stream}" || fail "${logger}: ${mode} output"
-      [[ ! -s "${tmp}/${other_stream}" ]] || fail "${logger}: ${mode} unexpected output on ${other_stream}"
-      assert_equal "${IFS}" $'\n\t'
-    done
+    # FORCE_COLOR takes precedence over NO_COLOR, including when stdout is redirected.
+    export NO_COLOR=1 FORCE_COLOR=1
+    assert_process_output 0 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" error "${args[@]}"
+    assert_process_output 0 '' $'TIME \x1b[0;33mWARN: '"${message}"$'\x1b[0m\n' bash "${probe}" warning "${args[@]}"
+    assert_process_output 0 $'TIME \x1b[0;32mOK: '"${message}"$'\x1b[0m\n' '' bash "${probe}" ok "${args[@]}"
+    assert_process_output 0 "TIME ${message}"$'\n' '' bash "${probe}" print "${args[@]}"
+    assert_process_output 0 $'TIME ##########\nTIME # '"${message}"$'\nTIME ##########\n' '' bash "${probe}" header "${args[@]}"
+    assert_process_output 0 "TIME ${message}"$'\n' '' bash "${probe}" die 0 "${args[@]}"
+    assert_process_output 42 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" die 42 "${args[@]}"
+    assert_process_output 73 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" inherited-status "${args[@]}"
   done
 }
 

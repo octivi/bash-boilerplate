@@ -226,6 +226,37 @@ The template sources the library and calls `main` explicitly. When `OBB_PATH` is
 it looks for `octivi-bash-boilerplate` in `PATH`. If the selected file is unreadable, it also tries
 a library file next to the script. The template's header provides strict mode in either case.
 
+## Full library API
+
+| Function               | Invocation                   | Stream        | Result                                                                |
+| ---------------------- | ---------------------------- | ------------- | --------------------------------------------------------------------- |
+| `usage`                | `usage [fallback_help]`      | stderr        | Help from comments or fallback text                                   |
+| `now`                  | `now`                        | stdout        | ISO 8601 timestamp                                                    |
+| `print`                | `print [message ...]`        | stdout        | Timestamped message                                                   |
+| `error`                | `error [message ...]`        | stderr        | Red `ERROR:` message                                                  |
+| `warning`              | `warning [message ...]`      | stderr        | Yellow `WARN:` message                                                |
+| `ok`                   | `ok [message ...]`           | stdout        | Green `OK:` message                                                   |
+| `header`               | `header [message ...]`       | stdout        | Three-line timestamped heading                                        |
+| `spin`                 | `spin [spinner_name] &`      | stdout        | Spinner animation in a terminal                                       |
+| `stop_spin`            | `stop_spin "$spin_pid"`      | —             | 0 on completion or SIGTERM, 2 for invalid PID, otherwise child status |
+| `die`                  | `die [status] [message ...]` | stdout/stderr | Exits with explicit or previous status                                |
+| `require_bash_version` | `require_bash_version 4 4`   | —             | 0 if Bash meets the requested version                                 |
+| `require_command`      | `require_command name`       | —             | 0 if the command is available in PATH                                 |
+| `require_root`         | `require_root`               | —             | 0 if the effective user is root                                       |
+| `is_piped`             | `is_piped`                   | —             | 0 if stdout is not a terminal                                         |
+| `is_sourced`           | `is_sourced`                 | —             | 0 if the call stack contains a source frame                           |
+| `is_interactive`       | `is_interactive`             | —             | 0 for an interactive shell or terminal stdin                          |
+
+With no arguments and a pipe on stdin, the logging functions read one message per input line,
+including empty lines and a final line without a newline. They preserve literal text and return a
+nonzero status on a write failure. The optional message passed to `die` goes to stdout for status 0
+and stderr for other statuses.
+
+A nonempty `NO_COLOR` disables the colors used by `error`, `warning` and `ok`. When the library is
+loaded, it automatically sets `NO_COLOR=1` if stdout is a pipe, file or other non-terminal
+destination. A nonempty `FORCE_COLOR` takes precedence and enables colors even when `NO_COLOR` is
+set.
+
 ## Update inlined OBB blocks
 
 Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted (not sourced).
@@ -305,8 +336,7 @@ preserved. The logging functions also print piped input literally, one message p
 
 This changes previous behavior where backslash escapes were interpreted and argument separation
 could depend on `IFS`. To produce a newline intentionally, pass an actual newline, for example
-`print $'first\nsecond'`, or format the message with `printf` first. The ANSI colors used by
-`error`, `warning` and `ok` continue to work with `NO_COLOR` and `FORCE_COLOR`.
+`print $'first\nsecond'`, or format the message with `printf` first.
 
 ## Projects that use Octivi Bash Boilerplate
 
