@@ -31,7 +31,8 @@ IFS=$'\n\t'
 ################################################################################
 # <<< OBB:END
 
-readonly template_dir="${__my_dir}/../skills/octivi-bash-boilerplate/assets/templates"
+readonly template_relative_dir='skills/octivi-bash-boilerplate/assets/templates'
+readonly template_dir="${__my_dir}/../${template_relative_dir}"
 readonly updater="${__my_dir}/../octivi-bash-boilerplate-update"
 readonly tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 tmp_dir=''
@@ -48,33 +49,12 @@ fail() {
 stamp_templates() {
   local version="$1"
   shift
-  sed -E -i.bak "s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${version}/" "$@"
-}
-
-# Only a genuine difference may be handled by the caller.
-compare_template() {
-  local template="$1"
-  local destination="${template_dir}/${template##*/}"
-  local status=0
-  cmp -s -- "${template}" "${destination}" || status=$?
-  case "${status}" in
-    0|1) return "${status}" ;;
-    *) fail 2 "Cannot compare skill template: ${destination} (cmp status ${status})" ;;
-  esac
-}
-
-templates_match() {
-  local template status=0
-  for template in "$@"; do
-    # compare_template exits explicitly on comparison errors.
-    # shellcheck disable=SC2310
-    compare_template "${template}" || status=1
-  done
-  return "${status}"
+  # Stamp only the generated copies, so no backup files are needed.
+  sed -E -i "s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${version}/" "$@"
 }
 
 main() {
-  local version='' check=0 stamped_version template
+  local version='' check=0 stamped_version='' template status=0
   while (( $# > 0 )); do
     case "$1" in
       --version)
@@ -92,48 +72,80 @@ main() {
   tmp_dir=$(mktemp -d)
   trap 'rm -rf -- "${tmp_dir}"' EXIT
   local -a templates=(header-only-script full-obb-script-source full-obb-script-embedded)
+  local -a generated=("${templates[@]/#/${tmp_dir}/}")
+  local -a changed=()
+  local log="${tmp_dir}/updater.log"
+
+  # Copy all templates before modifying any of their contents.
+  cp -p -- "${templates[@]/#/${template_dir}/}" "${tmp_dir}/"
+  # Update every marked variant in one invocation and retain diagnostics for failures.
+  "${updater}" -- "${generated[@]}" > "${log}" 2>&1 || {
+    status=$?
+    cat -- "${log}" >&2
+    fail "${status}" 'Cannot update skill templates.'
+  }
   for template in "${templates[@]}"; do
-    cp -p -- "${template_dir}/${template}" "${tmp_dir}/${template}"
+    # The updater may successfully skip a file that has no marked block.
+    status=0
+    grep -Fq -- "SKIPPED ${tmp_dir}/${template} (no marked OBB block found)" "${log}" || status=$?
+    case "${status}" in
+      0)
+        cat -- "${log}" >&2
+        fail 1 "No marked OBB block found in ${template_relative_dir}/${template}."
+        ;;
+      1) ;;
+      *) fail 2 'Cannot inspect the template updater log.' ;;
+    esac
   done
 
-  "${updater}" --variant header "${tmp_dir}/${templates[0]}" "${tmp_dir}/${templates[1]}"
-  "${updater}" "${tmp_dir}/${templates[2]}"
-  local -a generated=("${templates[@]/#/${tmp_dir}/}")
-  if [[ -n "${version}" ]]; then
-    stamp_templates "${version}" "${generated[@]}"
-  else
+  stamped_version="${version}"
+  if [[ -z ${stamped_version} ]]; then
+    # Recover the previous release stamp for an unmodified set of templates.
     stamped_version=$(sed -n 's/^# >>> OBB:BEGIN variant=header source=local version=//p' "${template_dir}/${templates[0]}")
-    if [[ "${stamped_version}" =~ ${tag_pattern} ]]; then
-      # Preserve a release stamp only while all templates still match the sources.
-      stamp_templates "${stamped_version}" "${generated[@]}"
-      # shellcheck disable=SC2310
-      if ! templates_match "${generated[@]}"; then
-        stamp_templates local "${generated[@]}"
-      fi
-    fi
+    [[ ${stamped_version} =~ ${tag_pattern} ]] || stamped_version=local
+  fi
+  if [[ ${stamped_version} != local ]]; then
+    stamp_templates "${stamped_version}" "${generated[@]}"
   fi
 
-  if (( check )); then
-    local regenerate_command='./scripts/generate-skill-templates'
-    if [[ -n ${version} ]]; then
-      regenerate_command+=" --version ${version}"
+  # Collect all differences before check mode reports them or write mode replaces files.
+  while true; do
+    changed=()
+    for template in "${templates[@]}"; do
+      # Distinguish different contents from a failed comparison.
+      status=0
+      cmp -s -- "${tmp_dir}/${template}" "${template_dir}/${template}" || status=$?
+      case "${status}" in
+        0) ;;
+        1) changed+=("${template}") ;;
+        *) fail 2 "Cannot compare skill template: ${template_relative_dir}/${template} (cmp status ${status})" ;;
+      esac
+    done
+    if [[ -z ${version} && ${stamped_version} != local ]] && (( ${#changed[@]} > 0 )); then
+      # A release stamp is valid only while all templates match; compare again as local.
+      stamp_templates local "${generated[@]}"
+      stamped_version=local
+    else
+      break
     fi
-    # shellcheck disable=SC2310
-    templates_match "${generated[@]}" || fail 1 "Skill templates are out of date. Run ${regenerate_command} from the repository root and commit the updated templates."
+  done
+
+  if (( check )); then
+    if (( ${#changed[@]} > 0 )); then
+      local regenerate_command='./scripts/generate-skill-templates'
+      if [[ -n ${version} ]]; then
+        regenerate_command+=" --version ${version}"
+      fi
+      printf '  %s\n' "${changed[@]/#/${template_relative_dir}/}" >&2
+      fail 1 "Skill templates are out of date. Run ${regenerate_command} from the repository root and commit the updated templates."
+    fi
     printf 'Skill templates are up to date.\n'
     return
   fi
 
-  # Compare every template before replacing any of them.
-  local -a changed=()
-  for template in "${generated[@]}"; do
-    # shellcheck disable=SC2310
-    if ! compare_template "${template}"; then
-      changed+=("${template}")
-    fi
-  done
   for template in "${changed[@]}"; do
-    mv -- "${template}" "${template_dir}/${template##*/}"
+    # Replace only changed templates after all comparisons succeeded.
+    mv -- "${tmp_dir}/${template}" "${template_dir}/${template}"
   done
   printf 'Generated skill templates.\n'
 }

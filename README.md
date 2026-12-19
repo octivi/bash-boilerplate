@@ -370,7 +370,8 @@ updated templates in the same commit.
 ```
 
 The [Tests workflow](.github/workflows/tests.yml) checks template freshness on branch pushes and
-pull requests. If the templates are out of date, the check fails with the regeneration command.
+pull requests. If the templates are out of date, the generator's check reports their relative paths
+and the regeneration command.
 On release tags, `tests/validate-skills` also checks that the template version matches the tag.
 The embedded-block check verifies required headers and full blocks in repository scripts and
 templates against the root sources. It discovers new Bash scripts using the OBB convention of a

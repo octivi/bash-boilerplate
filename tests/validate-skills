@@ -49,34 +49,63 @@ test_generated_assets_are_up_to_date() {
   if [[ -n ${EXPECTED_TEMPLATE_VERSION:-} ]]; then
     options+=(--version "${EXPECTED_TEMPLATE_VERSION}")
   fi
-  "${GENERATE_TEMPLATES}" "${options[@]}"
+  assert_process_output 0 $'Skill templates are up to date.\n' '' "${GENERATE_TEMPLATES}" "${options[@]}"
+}
+
+prepare_generator_fixture() {
+  local tmp="${TEST_DIR}"
+  local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
+  mkdir -p "${tmp}/scripts" "${templates}"
+  cp "${GENERATE_TEMPLATES}" "${tmp}/scripts/generate-skill-templates"
+  cp "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${tmp}/"
+  cp -p "${TEMPLATE_DIR}/"* "${templates}/"
 }
 
 test_source_changes_require_regeneration() {
-  local tmp="${TEST_DIR}" source='' template='' status=0
-  local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
+  local tmp="${TEST_DIR}" source='' template=''
+  local relative_dir='skills/octivi-bash-boilerplate/assets/templates'
+  local templates="${tmp}/${relative_dir}"
   local generator="${tmp}/scripts/generate-skill-templates"
-  mkdir -p "${tmp}/scripts" "${templates}"
-  cp "${GENERATE_TEMPLATES}" "${generator}"
-  cp "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${tmp}/"
-  cp -p "${TEMPLATE_DIR}/"* "${templates}/"
+  prepare_generator_fixture
+  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}" --version v9.9.9
   cp -a "${templates}" "${tmp}/original"
+
+  # A release stamp survives generation without a requested version when the sources match.
+  assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check
+  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}"
+  for template in "${templates}/"*; do
+    cmp -- "${template}" "${tmp}/original/${template##*/}"
+  done
 
   for source in "${ROOT_OBB}" "${ROOT_OBB_HEADER}"; do
     printf '\n# Test source change\n' >> "${tmp}/${source##*/}"
-    status=0
-    "${generator}" --check > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-    assert_equal "${status}" 1
-    assert_file_contains "${tmp}/stderr" 'Run ./scripts/generate-skill-templates from the repository root'
-    assert_file_not_contains "${tmp}/stdout" 'Skill templates are up to date.'
+    if [[ ${source} == "${ROOT_OBB}" ]]; then
+      # With an explicit tag, only the template embedding the changed library is stale.
+      run_and_capture "${generator}" --check --version v9.9.9
+      assert_status 1
+      assert_equal "${CAPTURED_STDOUT}" ''
+      assert_str_contains "${CAPTURED_STDERR}" "${relative_dir}/full-obb-script-embedded"
+      assert_str_not_contains "${CAPTURED_STDERR}" "${relative_dir}/header-only-script"
+      assert_str_not_contains "${CAPTURED_STDERR}" "${relative_dir}/full-obb-script-source"
+      assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates --version v9.9.9 from the repository root'
+    fi
+    run_and_capture "${generator}" --check
+    assert_status 1
+    assert_equal "${CAPTURED_STDOUT}" ''
+    assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates from the repository root'
+    assert_str_not_contains "${CAPTURED_STDERR}" "${tmp}"
     for template in "${templates}/"*; do
+      assert_str_contains "${CAPTURED_STDERR}" "${relative_dir}/${template##*/}"
       cmp -s "${template}" "${tmp}/original/${template##*/}" || fail "Check changed ${template}"
     done
 
-    run_and_capture "${generator}"
-    assert_status 0
-    run_and_capture "${generator}" --check
-    assert_status 0
+    assert_process_output 0 $'Generated skill templates.\n' '' "${generator}"
+    for template in "${templates}/"*; do
+      assert_file_contains "${template}" '# >>> OBB:BEGIN variant=header source=local version=local'
+      assert_file_not_contains "${template}" 'source=local version=v9.9.9'
+    done
+    assert_file_contains "${templates}/full-obb-script-embedded" '# >>> OBB:BEGIN variant=full source=local version=local'
+    assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check
     # Restore the baseline before testing the other source independently.
     cp "${source}" "${tmp}/"
     cp -p "${tmp}/original/"* "${templates}/"
@@ -181,18 +210,13 @@ test_embedded_copies() {
 
 test_generator_comparison_error() {
   local tmp="${TEST_DIR}"
-  local status=0
   local real_cmp=''
   local staging_entries=''
-  local mode=''
   local template=''
-  local -a options=()
   local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
   local generator="${tmp}/scripts/generate-skill-templates"
-  mkdir -p "${tmp}/scripts" "${tmp}/bin" "${tmp}/staging" "${templates}"
-  cp "${GENERATE_TEMPLATES}" "${generator}"
-  cp "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${tmp}/"
-  cp -p "${TEMPLATE_DIR}/"* "${templates}/"
+  prepare_generator_fixture
+  mkdir -- "${tmp}/bin" "${tmp}/staging"
   "${generator}" --version v9.9.9 > /dev/null
   cp -a "${templates}" "${tmp}/original"
 
@@ -207,38 +231,62 @@ EOF
   chmod +x "${tmp}/bin/cmp"
   real_cmp="$(command -v cmp)"
 
-  for mode in preserve check write; do
-    case "${mode}" in
-      preserve) options=() ;;
-      check) options=(--check --version v9.9.8) ;;
-      write) options=(--version v9.9.8) ;;
-      *) fail "Unknown generator mode: ${mode}" ;;
-    esac
-    status=0
-    PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" REAL_CMP="${real_cmp}" \
-      "${generator}" "${options[@]}" > "${tmp}/stdout" 2> "${tmp}/stderr" || status=$?
-    assert_equal "${status}" 2
-    assert_file_contains "${tmp}/stderr" 'Cannot compare skill template:'
-    assert_file_contains "${tmp}/stderr" 'full-obb-script-embedded (cmp status 2)'
-    assert_file_not_contains "${tmp}/stdout" 'Generated skill templates.'
-    assert_file_not_contains "${tmp}/stdout" 'Skill templates are up to date.'
-    for template in "${templates}/"*; do
-      cmp -s "${template}" "${tmp}/original/${template##*/}" || fail "${mode} changed ${template}"
-    done
-    staging_entries="$(ls -A "${tmp}/staging")"
-    [[ -z ${staging_entries} ]] || fail "${mode} left temporary files"
+  run_and_capture env PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" REAL_CMP="${real_cmp}" \
+    "${generator}" --version v9.9.8
+  assert_status 2
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot compare skill template:'
+  assert_str_contains "${CAPTURED_STDERR}" 'skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded (cmp status 2)'
+  for template in "${templates}/"*; do
+    cmp -s "${template}" "${tmp}/original/${template##*/}" || fail "Comparison failure changed ${template}"
   done
+  staging_entries="$(ls -A "${tmp}/staging")"
+  [[ -z ${staging_entries} ]] || fail "Comparison failure left temporary files"
+}
 
-  run_and_capture "${generator}" --check --version v9.9.9
-  assert_status 0
+test_generator_versions() {
+  local generator="${TEST_DIR}/scripts/generate-skill-templates"
+  prepare_generator_fixture
+  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}" --version v9.9.9
+  assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check --version v9.9.9
   run_and_capture "${generator}" --check --version v9.9.8
   assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
   assert_str_contains "${CAPTURED_STDERR}" 'Skill templates are out of date.'
   assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates --version v9.9.8 from the repository root'
-  run_and_capture "${generator}" --version v9.9.8
-  assert_status 0
-  run_and_capture "${generator}" --check --version v9.9.8
-  assert_status 0
+  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}" --version v9.9.8
+  assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check --version v9.9.8
+}
+
+test_generator_update_failures() {
+  local tmp="${TEST_DIR}" template=''
+  local relative_dir='skills/octivi-bash-boilerplate/assets/templates'
+  local templates="${tmp}/${relative_dir}"
+  local generator="${tmp}/scripts/generate-skill-templates"
+  prepare_generator_fixture
+
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "No marked block\n"' > "${templates}/header-only-script"
+  cp -a "${templates}" "${tmp}/original"
+  run_and_capture "${generator}"
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'no marked OBB block found'
+  assert_str_contains "${CAPTURED_STDERR}" "No marked OBB block found in ${relative_dir}/header-only-script."
+  for template in "${templates}/"*; do
+    cmp -- "${template}" "${tmp}/original/${template##*/}"
+  done
+
+  cp -p "${TEMPLATE_DIR}/header-only-script" "${templates}/header-only-script"
+  printf '\nif\n' >> "${tmp}/octivi-bash-boilerplate-header"
+  run_and_capture "${generator}"
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Invalid Bash syntax in source:'
+  assert_str_contains "${CAPTURED_STDERR}" 'octivi-bash-boilerplate-header'
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot update skill templates.'
+  for template in "${templates}/"*; do
+    cmp -- "${template}" "${TEMPLATE_DIR}/${template##*/}"
+  done
 }
 
 test_templates_are_ready_and_runnable() {
@@ -402,6 +450,8 @@ main() {
   run_test "source_changes_require_regeneration" test_source_changes_require_regeneration
   run_test "embedded_copies" test_embedded_copies
   run_test "generator_comparison_error" test_generator_comparison_error
+  run_test "generator_versions" test_generator_versions
+  run_test "generator_update_failures" test_generator_update_failures
   run_test "templates_are_ready_and_runnable" test_templates_are_ready_and_runnable
   run_test "full_template_output_paths" test_full_template_output_paths
   run_test "no_hardcoded_system_paths_in_skill_guidance" test_no_hardcoded_system_paths_in_skill_guidance
