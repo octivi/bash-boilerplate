@@ -103,6 +103,12 @@ npx skills add octivi/bash-boilerplate
 
 ### Manual
 
+View the installer help before downloading the library, header or updater.
+
+```bash
+curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash -s -- --help
+```
+
 Install the latest release:
 
 ```bash
@@ -125,6 +131,7 @@ The installer downloads all three files into a private temporary directory and c
 checksums, non-empty contents and Bash syntax before writing any destination file. It rejects
 destination paths that are symbolic links or non-regular files. It then installs each file
 individually using `install -T`, with mode 0644 for the library and header and 0755 for the updater.
+On success it displays the installed version and the full path to the updater.
 
 A write failure or interruption may leave a partially installed set, and the previous copy of
 the file being written may be lost. On a write failure the installer reports the affected path

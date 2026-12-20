@@ -57,17 +57,28 @@ verify_checksum_file() {
   }
 }
 
+usage() {
+  local destination="$1"
+  shift
+  printf '%s\n' 'Usage: [OBB_VERSION=X.Y.Z] bash install [-h|--help]'     'OBB_VERSION defaults to latest.'     "Installs the following verified files in ${destination}, using sudo if not root:"
+  printf '  %s\n' "$@"
+  printf '%s\n' 'A failed or interrupted write may leave a partial installation and destroy the previous file.'
+}
+
 main() {
-  local version="${OBB_VERSION:-latest}"
+  local version="${OBB_VERSION:-latest}" original_version
   local repo_url="https://github.com/octivi/bash-boilerplate"
   local destination="/usr/local/share"
   local artifact='' target='' mode='' status=0
   local -a artifacts=(octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update)
   local -a install_command=(install)
 
+  if (( $# == 1 )) && [[ $1 == -h || $1 == --help ]]; then
+    usage "${destination}" "${artifacts[@]}"
+    return
+  fi
   if (( $# > 0 )); then
-    printf 'Usage: [OBB_VERSION=version] bash install\n' >&2
-    printf 'A failed write may leave a partial installation and destroy the previous file.\n' >&2
+    printf 'Unknown arguments. See --help.\n' >&2
     exit 2
   fi
 
@@ -76,9 +87,10 @@ main() {
     version="$(curl -fsSL -o /dev/null -w '%{url_effective}' "${repo_url}/releases/latest")"
     version="${version##*/}"
   fi
+  original_version="${version}"
   version="v${version#v}"
   if ! [[ ${version} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'Invalid release version: %s\n' "${version}" >&2
+    printf 'Invalid release version: %s\n' "${original_version}" >&2
     exit 2
   fi
 
@@ -127,6 +139,7 @@ main() {
     }
   done
   printf 'Octivi Bash Boilerplate %s installed.\n' "${version}"
+  printf 'Updater: %s/octivi-bash-boilerplate-update\n' "${destination}"
 }
 
 main "$@"
