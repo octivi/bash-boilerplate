@@ -79,7 +79,7 @@ test_invalid_release_changelogs() {
       duplicate-tab-heading duplicate-indented-heading wrong-first-heading-format \
       only-comment only-multiline-comment category-and-comment multiple-comments \
       empty-list-markers empty-list-marker-with-comment notes-in-next-section \
-      missing-reference wrong-reference duplicate-reference missing-file; do
+      missing-reference hidden-reference wrong-reference foreign-reference duplicate-reference missing-file; do
       notes="${entry}"
       links="${reference}"
       case "${invalid_case}" in
@@ -103,6 +103,8 @@ test_invalid_release_changelogs() {
         empty-list-marker-with-comment) notes=$'## [1.2.3] - 2026-12-18\n\n- <!-- TODO -->\n' ;;
         notes-in-next-section) notes=$'## [1.2.3] - 2026-12-18\n\n'"${previous/\#\# /$'##\t'}" ;;
         missing-reference) links='' ;;
+        hidden-reference) links=$'<!--\n'"${reference}"$'\n-->' ;;
+        foreign-reference) links="${reference/bash-boilerplate/unfbackup}" ;;
         wrong-reference) links="${reference/%v1.2.3/v1.2.2}" ;;
         duplicate-reference) links+=$'\n'"${reference}" ;;
         missing-file) ;;
@@ -125,7 +127,7 @@ test_invalid_release_changelogs() {
         wrong-first-entry) assert_release_refused 'must start with' ;;
         invalid-calendar-date) assert_release_refused 'Invalid release date' ;;
         only-comment) assert_release_refused 'has no release notes' ;;
-        wrong-reference) assert_release_refused 'link reference' ;;
+        hidden-reference) assert_release_refused 'link reference' ;;
         missing-file) assert_release_refused 'must be a regular file' ;;
         *) ;;
       esac
@@ -144,6 +146,7 @@ prepare_release_fixture() {
 
 <!-- Internal note
 ## [1.2.3]
+[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3
 -->
 - <!-- Issue context -->Fix a bug.<!-- More context -->
 
