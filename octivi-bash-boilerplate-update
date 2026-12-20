@@ -469,17 +469,16 @@ readonly __c_ok="${__c_green}"
 # Usage: usage [fallback_help]
 function usage() {
   local help_text=''
-  if [[ -z ${__my_path:-} ]]; then
-    if [[ -z ${1:-} ]]; then
-      printf 'Help unavailable without a script file.\n' >&2
-      return 1
-    fi
-    printf '%s\n' "$1" >&2
-    return
+  if [[ -n ${__my_path:-} ]]; then
+    # Extract the help lines without their comment prefixes.
+    help_text="$(sed -n 's|^#/[[:blank:]]\{0,1\}||p' "${__my_path}")" || return
   fi
-  # Extract the help lines without their comment prefixes.
-  help_text="$(sed -n 's|^#/.\{0,1\}||p' "${__my_path}")" || return
-  printf "%b\n" "${help_text}" >&2
+  help_text="${help_text:-${1:-}}"
+  if [[ -z ${help_text} ]]; then
+    printf 'Help unavailable: no help comments or fallback.\n' >&2
+    return 1
+  fi
+  printf '%s\n' "${help_text}" >&2
 }
 
 # Print the current ISO 8601 timestamp (2020-02-11T08:56:00+0000) to stdout.

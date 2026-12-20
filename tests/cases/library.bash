@@ -80,8 +80,12 @@ test_full_entrypoint() {
   local expected_main=$'main: <two words>\nmain: <>\nmain: <three>\n'
   cat "${OBB_HEADER_TEMPLATE}" > "${tmp}/probe"
   cat <<'EOF' >> "${tmp}/probe"
-#/ Help from the script file
-#/ Second line of help
+#/No space
+#/ path C:\cache
+#/
+#/  indented
+#/ literal\n and 100%
+#/ last line
 main() {
   case ${1:-} in
     -h) usage 'Help without a file' ;;
@@ -118,12 +122,16 @@ EOF
   assert_process_output 42 $'loaded\n'"${expected_main}" '' \
     env OBB_PATH="${tmp}/library with spaces" bash "${tmp}/source-probe" 'two words' '' three
 
-  assert_process_output 0 '' $'Help from the script file\nSecond line of help\n' \
+  assert_process_output 0 '' $'No space\npath C:\\cache\n\n indented\nliteral\\n and 100%\nlast line\n' \
     bash "${tmp}/probe" -h
   assert_process_output 0 '' $'Help without a file\n' \
     bash -s -- -h < "${tmp}/probe"
-  assert_process_output 1 '' $'Help unavailable without a script file.\n' \
+  assert_process_output 1 '' $'Help unavailable: no help comments or fallback.\n' \
     bash -s -- --no-fallback < "${tmp}/probe"
+
+  printf '#!/usr/bin/env bash\n' > "${tmp}/no-help"
+  assert_process_output 0 '' $'fallback\n' bash -c 'source "$1"; __my_path="$2"; usage fallback' _     "${OBB_FULL_TEMPLATE}" "${tmp}/no-help"
+  assert_process_output 1 '' $'Help unavailable: no help comments or fallback.\n'     bash -c 'source "$1"; __my_path="$2"; usage' _ "${OBB_FULL_TEMPLATE}" "${tmp}/no-help"
 
   # A nonempty path that does not exist is a read error, even with fallback help.
   run_and_capture bash -c 'source "$1"; __my_path="$2"; usage fallback' _ \

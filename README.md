@@ -237,9 +237,10 @@ Then update the marked block:
 ```
 
 Run `cat ./your-script | bash -s -- --help` to try the example through a pipe.
-`usage` reads the script's `#/` comments when a file is available. Without a file it prints
-the optional fallback text to stderr. If no fallback was supplied, it reports that help is
-unavailable and returns 1.
+`usage` reads the script's `#/` comments when a file is available and displays backslashes
+literally. With no help comments or no script file it prints the optional fallback text to stderr.
+If no fallback was supplied, it reports that help is unavailable and returns 1. Read errors
+retain the reader's exit status.
 
 To pin the inserted block to a specific release:
 
