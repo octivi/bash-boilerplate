@@ -620,23 +620,23 @@ test_unreadable_target_file_fails() {
 }
 
 run_updater_tests() {
-  run_test "help_shows_variant_values" test_help_shows_variant_values
-  run_test "updates_single_header_block" test_updates_single_header_block
-  run_test "update_preserves_file_and_link" test_update_preserves_file_and_link
-  run_test "update_write_failure_and_signal" test_update_write_failure_and_signal
-  run_test "update_comparison_error" test_update_comparison_error
-  run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
-  run_test "invalid_marker_variants" test_invalid_marker_variants
-  run_test "invalid_update_options" test_invalid_update_options
-  run_test "missing_update_commands" test_missing_update_commands
-  run_test "target_names_with_dashes_and_spaces" test_target_names_with_dashes_and_spaces
-  run_test "file_without_markers_is_skipped" test_file_without_markers_is_skipped
-  run_test "orphan_end_marker_fails" test_orphan_end_marker_fails
-  run_test "missing_end_marker_fails" test_missing_end_marker_fails
-  run_test "nested_begin_marker_fails" test_nested_begin_marker_fails
-  run_test "release_assets_from_local_file_url" test_release_assets_from_local_file_url
-  run_test "invalid_update_downloads" test_invalid_update_downloads
-  run_test "invalid_update_sources" test_invalid_update_sources
-  run_test "update_source_variations" test_update_source_variations
-  run_test "unreadable_target_file_fails" test_unreadable_target_file_fails
+  run_test test_help_shows_variant_values
+  run_test test_updates_single_header_block
+  run_test test_update_preserves_file_and_link
+  run_test test_update_write_failure_and_signal
+  run_test test_update_comparison_error
+  run_test test_updates_multiple_blocks_with_mixed_variants
+  run_test test_invalid_marker_variants
+  run_test test_invalid_update_options
+  run_test test_missing_update_commands
+  run_test test_target_names_with_dashes_and_spaces
+  run_test test_file_without_markers_is_skipped
+  run_test test_orphan_end_marker_fails
+  run_test test_missing_end_marker_fails
+  run_test test_nested_begin_marker_fails
+  run_test test_release_assets_from_local_file_url
+  run_test test_invalid_update_downloads
+  run_test test_invalid_update_sources
+  run_test test_update_source_variations
+  run_test test_unreadable_target_file_fails
 }

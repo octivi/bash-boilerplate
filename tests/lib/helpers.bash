@@ -45,30 +45,39 @@ assert_str_not_contains() {
   fi
 }
 
+show_file_excerpt() {
+  print "In file: $1" >&2
+  print "---" >&2
+  sed -n '1,220p' "$1" >&2 || true
+  print "---" >&2
+}
+
 assert_file_contains() {
-  local file="$1"
-  local expected="$2"
-  if ! grep -Fq -- "${expected}" "${file}"; then
-    print "Expected to find: ${expected}" >&2
-    print "In file: ${file}" >&2
-    print "---" >&2
-    sed -n '1,220p' "${file}" >&2 || true
-    print "---" >&2
-    fail "assert_file_contains"
-  fi
+  local file="$1" expected="$2" status=0
+  grep -Fq -- "${expected}" "${file}" || status=$?
+  case "${status}" in
+    0) ;;
+    1)
+      print "Expected to find: ${expected}" >&2
+      show_file_excerpt "${file}"
+      fail "assert_file_contains"
+      ;;
+    *) fail "Cannot read ${file} (grep status ${status})" ;;
+  esac
 }
 
 assert_file_not_contains() {
-  local file="$1"
-  local unexpected="$2"
-  if grep -Fq -- "${unexpected}" "${file}"; then
-    print "Expected NOT to find: ${unexpected}" >&2
-    print "In file: ${file}" >&2
-    print "---" >&2
-    sed -n '1,220p' "${file}" >&2 || true
-    print "---" >&2
-    fail "assert_file_not_contains"
-  fi
+  local file="$1" unexpected="$2" status=0
+  grep -Fq -- "${unexpected}" "${file}" || status=$?
+  case "${status}" in
+    1) ;;
+    0)
+      print "Expected NOT to find: ${unexpected}" >&2
+      show_file_excerpt "${file}"
+      fail "assert_file_not_contains"
+      ;;
+    *) fail "Cannot read ${file} (grep status ${status})" ;;
+  esac
 }
 
 init_tests() {
@@ -87,13 +96,12 @@ cleanup_tests() {
 }
 
 run_test() {
-  current_test="$1"
-  shift
+  current_test="${1#test_}"
   print "==> ${current_test}"
   local TEST_DIR="${TEST_ROOT}/${current_test}"
   mkdir -- "${TEST_DIR}"
   # Invoke unconditionally so errexit remains active inside each case.
-  ( "$@" )
+  ( "$1" )
   current_test=''
 }
 

@@ -85,7 +85,9 @@ test_embedded_copies() {
   # Version stamps must agree across the four markers and match an explicit expectation.
   sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1''9.9.9/' "${checkout}/${templates}/"*
   EXPECTED_TEMPLATE_VERSION=9.9.9 assert_embedded_check "${checkout}" 0
-  EXPECTED_TEMPLATE_VERSION=9.9.8 assert_embedded_check "${checkout}" 1     "${templates}/header-only-script (variant=header)" "${templates}/full-obb-script-source (variant=header)"     "${templates}/full-obb-script-embedded (variant=header)" "${templates}/full-obb-script-embedded (variant=full)"
+  EXPECTED_TEMPLATE_VERSION=9.9.8 assert_embedded_check "${checkout}" 1 \
+    "${templates}/header-only-script (variant=header)" "${templates}/full-obb-script-source (variant=header)" \
+    "${templates}/full-obb-script-embedded (variant=header)" "${templates}/full-obb-script-embedded (variant=full)"
   sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1local/' "${checkout}/${templates}/header-only-script"
   run_and_capture "${checkout}/tests/check-embedded-obb"
   assert_status 1
@@ -250,12 +252,16 @@ test_no_vendored_runtime_assets() {
 }
 
 test_no_hardcoded_system_paths_in_skill_guidance() {
-  if grep -R -n -E "/usr/local/share/octivi-bash-boilerplate(-header|-update)?" \
+  local status=0
+  grep -R -n -E "/usr/local/share/octivi-bash-boilerplate(-header|-update)?" \
     "${SKILL_ROOT}/SKILL.md" \
     "${SKILL_ROOT}/references" \
-    "${SKILL_ROOT}/assets/templates" > /dev/null; then
-    fail "Found hardcoded /usr/local/share path in skill docs/templates"
-  fi
+    "${SKILL_ROOT}/assets/templates" > /dev/null || status=$?
+  case "${status}" in
+    1) ;;
+    0) fail "Found hardcoded /usr/local/share path in skill docs/templates" ;;
+    *) fail "Cannot read skill docs/templates in ${SKILL_ROOT} (grep status ${status})" ;;
+  esac
 }
 
 main() {
@@ -266,11 +272,11 @@ main() {
 
   init_tests
 
-  run_test "no_vendored_runtime_assets" test_no_vendored_runtime_assets
-  run_test "embedded_copies" test_embedded_copies
-  run_test "templates_are_ready_and_runnable" test_templates_are_ready_and_runnable
-  run_test "full_source_library_lookup" test_full_source_library_lookup
-  run_test "no_hardcoded_system_paths_in_skill_guidance" test_no_hardcoded_system_paths_in_skill_guidance
+  run_test test_no_vendored_runtime_assets
+  run_test test_embedded_copies
+  run_test test_templates_are_ready_and_runnable
+  run_test test_full_source_library_lookup
+  run_test test_no_hardcoded_system_paths_in_skill_guidance
 
   ok "Skill validation passed"
 }

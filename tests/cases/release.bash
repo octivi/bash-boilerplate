@@ -456,15 +456,15 @@ test_retry_after_rejected_push() {
 }
 
 run_release_tests() {
-  run_test 'stable_release_tags' test_stable_release_tags
-  run_test 'invalid_release_changelogs' test_invalid_release_changelogs
-  run_test 'valid_release_changelog' test_valid_release_changelog
-  run_test 'partially_staged_changelog' test_partially_staged_changelog
-  run_test 'release_changelog_status_failure' test_release_changelog_status_failure
-  run_test 'release_pending_readme' test_release_pending_readme
-  run_test 'release_unrelated_changes' test_release_unrelated_changes
-  run_test 'retry_after_rejected_commit' test_retry_after_rejected_commit
-  run_test 'retry_after_failed_tag' test_retry_after_failed_tag
-  run_test 'existing_tag_validation' test_existing_tag_validation
-  run_test 'retry_after_rejected_push' test_retry_after_rejected_push
+  run_test test_stable_release_tags
+  run_test test_invalid_release_changelogs
+  run_test test_valid_release_changelog
+  run_test test_partially_staged_changelog
+  run_test test_release_changelog_status_failure
+  run_test test_release_pending_readme
+  run_test test_release_unrelated_changes
+  run_test test_retry_after_rejected_commit
+  run_test test_retry_after_failed_tag
+  run_test test_existing_tag_validation
+  run_test test_retry_after_rejected_push
 }

@@ -134,8 +134,10 @@ EOF
     bash -s -- --no-fallback < "${tmp}/probe"
 
   printf '#!/usr/bin/env bash\n' > "${tmp}/no-help"
-  assert_process_output 0 '' $'fallback\n' bash -c 'source "$1"; __my_path="$2"; usage fallback' _     "${OBB_FULL_TEMPLATE}" "${tmp}/no-help"
-  assert_process_output 1 '' $'Help unavailable: no help comments or fallback.\n'     bash -c 'source "$1"; __my_path="$2"; usage' _ "${OBB_FULL_TEMPLATE}" "${tmp}/no-help"
+  assert_process_output 0 '' $'fallback\n' bash -c 'source "$1"; __my_path="$2"; usage fallback' _ \
+    "${OBB_FULL_TEMPLATE}" "${tmp}/no-help"
+  assert_process_output 1 '' $'Help unavailable: no help comments or fallback.\n' \
+    bash -c 'source "$1"; __my_path="$2"; usage' _ "${OBB_FULL_TEMPLATE}" "${tmp}/no-help"
 
   # A nonempty path that does not exist is a read error, even with fallback help.
   run_and_capture bash -c 'source "$1"; __my_path="$2"; usage fallback' _ \
@@ -271,6 +273,7 @@ test_logging_pipelines() {
       error) label=ERROR; color=$'\x1b[0;31m' ;;
       warning) label=WARN; color=$'\x1b[0;33m' ;;
       ok) label=OK; color=$'\x1b[0;32m' ;;
+      *) fail "Unknown logging function: ${func}" ;;
     esac
     expected="TIME ${label}: "$'\tfirst\t\n'"TIME ${label}: "$'\n'"TIME ${label}: "$' second \n'"TIME ${label}: "$'back\\c 100%\n'
     stdout='' stderr=''
@@ -464,14 +467,14 @@ EOF
 }
 
 run_library_tests() {
-  run_test "header_directory_resolution" test_header_directory_resolution
-  run_test "header_from_stdin" test_header_from_stdin
-  run_test "full_entrypoint" test_full_entrypoint
-  run_test "readme_examples" test_readme_examples
-  run_test "logging_pipelines" test_logging_pipelines
-  run_test "logging_literal_arguments" test_logging_literal_arguments
-  run_test "logging_timestamp" test_logging_timestamp
-  run_test "die_write_failures" test_die_write_failures
-  run_test "spinner" test_spinner
-  run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
+  run_test test_header_directory_resolution
+  run_test test_header_from_stdin
+  run_test test_full_entrypoint
+  run_test test_readme_examples
+  run_test test_logging_pipelines
+  run_test test_logging_literal_arguments
+  run_test test_logging_timestamp
+  run_test test_die_write_failures
+  run_test test_spinner
+  run_test test_header_dirname_failure_propagates
 }

@@ -273,9 +273,9 @@ test_installer_retries_failed_write() {
 }
 
 run_install_tests() {
-  run_test 'installer_help' test_installer_help
-  run_test 'installer_validates_downloads' test_installer_validates_downloads
-  run_test 'installer_from_local_file_url' test_installer_from_local_file_url
-  run_test 'installer_rejects_collisions' test_installer_rejects_collisions
-  run_test 'installer_retries_failed_write' test_installer_retries_failed_write
+  run_test test_installer_help
+  run_test test_installer_validates_downloads
+  run_test test_installer_from_local_file_url
+  run_test test_installer_rejects_collisions
+  run_test test_installer_retries_failed_write
 }
