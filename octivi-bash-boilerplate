@@ -249,8 +249,11 @@ function die() {
 
   if (( $# > 0 )); then
     if [[ ! ${ret} =~ ^0+$ ]]; then
+      # Preserve the requested status even if printing fails.
+      # shellcheck disable=SC2310
       error "$@" || :
     else
+      # shellcheck disable=SC2310
       print "$@" || ret=$?
     fi
   fi
