@@ -4,8 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
-| v1.x    | Yes       |
-| < v1.0  | No        |
+| 2.x     | Yes       |
+| 1.x     | No        |
+| < 1.0   | No        |
 
 ## Reporting a Vulnerability
 
@@ -32,5 +33,5 @@ When reporting, please include as much context as possible:
 
 ## Security Updates
 
-Security fixes are released on the supported major version.
-Users should upgrade to the latest release.
+Security fixes are released exclusively for the 2.x series.
+Users should upgrade to the latest 2.x release.
