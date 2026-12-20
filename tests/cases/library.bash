@@ -216,13 +216,12 @@ main() {
       return
       ;;
     inherited-status)
-      # Disable errexit here so a die that returns would reach the next command.
-      (exit 73) || die "${@:2}" || :
+      (exit 73) || die "${@:2}"
       builtin printf 'UNREACHABLE\n'
       return
       ;;
     die)
-      die "${@:2}" || :
+      die "${@:2}"
       builtin printf 'UNREACHABLE\n'
       return
       ;;
@@ -301,6 +300,27 @@ test_logging_literal_arguments() {
     assert_process_output 42 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" die 42 "${args[@]}"
     assert_process_output 73 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" inherited-status "${args[@]}"
   done
+}
+
+test_die_write_failures() {
+  local library="${OBB_FULL_TEMPLATE}"
+  run_and_capture bash -ec 'source "$1"; die 42 bad 2>/dev/full' _ "${library}"
+  assert_status 42
+  assert_equal "${CAPTURED_STDOUT}" ''
+  run_and_capture bash -ec 'source "$1"; (exit 73) || die bad 2>/dev/full' _ "${library}"
+  assert_status 73
+  assert_equal "${CAPTURED_STDOUT}" ''
+  run_and_capture bash -ec 'source "$1"; die 08 bad' _ "${library}"
+  assert_status 8
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_equal "${CAPTURED_STDERR#* }" 'ERROR: bad'
+  run_and_capture bash -ec 'source "$1"; die 0 success' _ "${library}"
+  assert_status 0
+  assert_equal "${CAPTURED_STDOUT#* }" 'success'
+  assert_equal "${CAPTURED_STDERR}" ''
+  run_and_capture bash -ec 'source "$1"; die 0 success >/dev/full' _ "${library}"
+  assert_status 1
+  assert_equal "${CAPTURED_STDOUT}" ''
 }
 
 test_spinner() {
@@ -409,6 +429,7 @@ run_library_tests() {
   run_test "readme_examples" test_readme_examples
   run_test "logging_pipelines" test_logging_pipelines
   run_test "logging_literal_arguments" test_logging_literal_arguments
+  run_test "die_write_failures" test_die_write_failures
   run_test "spinner" test_spinner
   run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
 }

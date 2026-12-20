@@ -248,10 +248,10 @@ function die() {
   fi
 
   if (( $# > 0 )); then
-    if (( ret != 0 )); then
-      error "$@"
+    if [[ ! ${ret} =~ ^0+$ ]]; then
+      error "$@" || :
     else
-      print "$@"
+      print "$@" || ret=$?
     fi
   fi
   exit "${ret}"

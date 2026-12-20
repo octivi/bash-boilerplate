@@ -286,7 +286,8 @@ provides strict mode.
 With no arguments and a pipe on stdin, the logging functions read one message per input line,
 including empty lines and a final line without a newline. They preserve literal text and return a
 nonzero status on a write failure. The optional message passed to `die` goes to stdout for status 0
-and stderr for other statuses.
+and stderr for other statuses. A logging failure preserves a nonzero exit status passed to `die`.
+With status 0, a failed write becomes the exit status.
 
 A nonempty `NO_COLOR` disables the colors used by `error`, `warning` and `ok`. When the library is
 loaded, it automatically sets `NO_COLOR=1` if stdout is a pipe, file or other non-terminal
