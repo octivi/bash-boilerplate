@@ -119,8 +119,8 @@ We recommend using the latest installer, even when installing an earlier OBB rel
 `OBB_VERSION` environment variable to select a specific version:
 
 ```bash
-release_tag=v1.3.0
-curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION="${release_tag}" bash
+release_version=1.3.0
+curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION="${release_version}" bash
 ```
 
 The installer verifies the SHA256 checksums of all three OBB files before installing them in
@@ -146,18 +146,18 @@ Install all OBB files with checksum verification:
 ```yaml
 - name: "Install Octivi Bash Boilerplate files"
   vars:
-    release_tag: v1.3.0
+    release_version: 1.3.0
   ansible.builtin.get_url:
     # or use releases/latest/download/... URLs if you always want the latest release
     url:
-      "https://github.com/octivi/bash-boilerplate/releases/download/{{ release_tag }}/{{ item.name
+      "https://github.com/octivi/bash-boilerplate/releases/download/v{{ release_version }}/{{ item.name
       }}"
     dest: "/usr/local/share/{{ item.name }}"
     owner: "root"
     group: "root"
     mode: "{{ item.mode }}"
     checksum:
-      "sha256:https://github.com/octivi/bash-boilerplate/releases/download/{{ release_tag }}/{{
+      "sha256:https://github.com/octivi/bash-boilerplate/releases/download/v{{ release_version }}/{{
       item.name }}.sha256"
   loop:
     - { name: "octivi-bash-boilerplate", mode: "0644" }
@@ -253,8 +253,8 @@ retain the reader's exit status.
 To pin the inserted block to a specific release:
 
 ```bash
-release_tag=v1.3.0
-/usr/local/share/octivi-bash-boilerplate-update -u "${release_tag}" ./your-script
+release_version=1.3.0
+/usr/local/share/octivi-bash-boilerplate-update -u "${release_version}" ./your-script
 ```
 
 ### Full variant with an external library
@@ -312,8 +312,8 @@ outside `PATH`, as in the following examples.
 
 ```bash
 /usr/local/share/octivi-bash-boilerplate-update ./script-a ./script-b
-release_tag=v1.3.0
-/usr/local/share/octivi-bash-boilerplate-update -u "${release_tag}" ./script-a
+release_version=1.3.0
+/usr/local/share/octivi-bash-boilerplate-update -u "${release_version}" ./script-a
 /usr/local/share/octivi-bash-boilerplate-update ./script-with-both-blocks
 ```
 
@@ -330,15 +330,10 @@ The local source author is responsible for its contents. CI checks Bash syntax a
 Checksums detect corrupted downloads but cannot protect against simultaneous replacement of an asset
 and its checksum.
 
-For official releases, `--use` accepts three dot-separated decimal numbers with an optional lowercase
-`v` prefix (for example, `1.3.0` or `v1.3.0`). Like the installer, the updater accepts leading zeros
-for compatibility with older tags. New official release tags created by `scripts/release` require
-the `v` prefix and disallow leading zeros.
-
-With a custom `OBB_RELEASE_BASE_URL` or `OBB_REPO`, `--use` also accepts prerelease and build suffixes
-such as `1.3.0-rc.1+build.2`, with dot-separated identifiers
-of ASCII letters, digits and hyphens. The updater adds the `v` prefix when omitted.
-`--use` (including `-u`) requires a valid, nonempty value.
+The installer and updater take three dot-separated decimal numbers, for example `1.3.0`.
+Use `OBB_RELEASE_BASE_URL` to override the updater's default release download URL.
+Release tags and download URLs use the `v` prefix. Versions in CLI arguments, environment
+variables and markers use `X.Y.Z`.
 Invalid values fail with exit status 2 before downloading or updating any files.
 
 Up-to-date files are reported as `SKIPPED` on stdout. A file with no OBB markers is skipped
@@ -361,7 +356,7 @@ read-and-write operation.
 The updater writes explicit markers around embedded blocks:
 
 ```bash
-# >>> OBB:BEGIN variant=full source=github version=v1.3.0
+# >>> OBB:BEGIN variant=full source=github version=1.3.0
 ...
 # <<< OBB:END
 ```

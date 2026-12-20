@@ -8,7 +8,7 @@
 #
 # Install Octivi Bash Boilerplate from a GitHub release.
 #
-# Usage: [OBB_VERSION=version] bash install
+# Usage: [OBB_VERSION=X.Y.Z] bash install
 # OBB_VERSION defaults to latest.
 # All artifacts are verified before installation. A write failure can leave a
 # partial installation and destroy the previous copy of the affected file.
@@ -55,7 +55,7 @@ usage() {
 }
 
 main() {
-  local version="${OBB_VERSION:-latest}" original_version
+  local version="${OBB_VERSION:-latest}"
   local repo_url="https://github.com/octivi/bash-boilerplate"
   local destination="/usr/local/share"
   local artifact='' target='' mode='' status=0
@@ -75,11 +75,10 @@ main() {
     # Resolve latest once so that all downloads refer to a single release.
     version="$(curl -fsSL -o /dev/null -w '%{url_effective}' "${repo_url}/releases/latest")"
     version="${version##*/}"
+    version="${version#v}"
   fi
-  original_version="${version}"
-  version="v${version#v}"
-  if ! [[ ${version} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'Invalid release version: %s\n' "${original_version}" >&2
+  if ! [[ ${version} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'Invalid release version: %s\n' "${version}" >&2
     exit 2
   fi
 
@@ -92,8 +91,8 @@ main() {
   tmp_dir="${PWD}"
 
   for artifact in "${artifacts[@]}"; do
-    curl -fsSL "${repo_url}/releases/download/${version}/${artifact}" -o "${artifact}"
-    curl -fsSL "${repo_url}/releases/download/${version}/${artifact}.sha256" -o "${artifact}.sha256"
+    curl -fsSL "${repo_url}/releases/download/v${version}/${artifact}" -o "${artifact}"
+    curl -fsSL "${repo_url}/releases/download/v${version}/${artifact}.sha256" -o "${artifact}.sha256"
     verify_checksum_file "${artifact}"
     if ! [[ -s ${artifact} ]] || ! bash -n "${artifact}"; then
       printf 'Invalid release artifact: %s\n' "${artifact}" >&2

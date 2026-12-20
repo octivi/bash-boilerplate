@@ -306,7 +306,7 @@ main() {
   local tag_ref="refs/tags/${tag}"
   local branch_ref='refs/heads/main'
   local release_message="chore: release ${tag}"
-  local readme_update="s/^(release_tag=|    release_tag: |# >>> OBB:BEGIN variant=full source=github version=)v([0-9]+\.[0-9]+\.[0-9]+|X\.Y\.Z)$/\1${tag}/"
+  local readme_update="s/^(release_version=|    release_version: |# >>> OBB:BEGIN variant=full source=github version=)([0-9]+\.[0-9]+\.[0-9]+|X\.Y\.Z)$/\1${tag#v}/"
   local template_update="s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${tag#v}/"
   local -a release_files=(CHANGELOG.md README.md "${template_dir}")
   local checked_out_ref commit tag_object tag_status=0

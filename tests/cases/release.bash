@@ -162,9 +162,9 @@ prepare_release_fixture() {
 NOTES
   # Keep the expected release contents outside the working tree.
   cp -- CHANGELOG.md "$1/expected-changelog"
-  sed -e '/^release_tag=/s/=.*/=v1.2.3/' \
-    -e '/^    release_tag:/s/: .*/: v1.2.3/' \
-    -e '/^# >>> OBB:BEGIN variant=full source=github version=/s/version=.*/version=v1.2.3/' \
+  sed -e '/^release_version=/s/=.*/=1.2.3/' \
+    -e '/^    release_version:/s/: .*/: 1.2.3/' \
+    -e '/^# >>> OBB:BEGIN variant=full source=github version=/s/version=.*/version=1.2.3/' \
     README.md > "$1/expected-readme"
 }
 
@@ -392,20 +392,29 @@ test_retry_after_failed_tag() {
 
 test_existing_tag_validation() {
   local root scenario subject
-  for scenario in wrong-subject outdated-readme; do
+  for scenario in wrong-subject outdated-readme wrong-template; do
     root="${TEST_DIR}/${scenario}"
     prepare_release_fixture "${root}"
     sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1''1.2.3/' skills/octivi-bash-boilerplate/assets/templates/*
     subject='chore: release v1.2.3'
-    if [[ ${scenario} == wrong-subject ]]; then
-      cp -- "${root}/expected-readme" README.md
-      subject='Prepare release notes'
-    fi
+    case "${scenario}" in
+      wrong-subject)
+        cp -- "${root}/expected-readme" README.md
+        subject='Prepare release notes'
+        ;;
+      wrong-template)
+        cp -- "${root}/expected-readme" README.md
+        sed -i 's/version=1.2.3$/version=1.2.4/' skills/octivi-bash-boilerplate/assets/templates/*
+        ;;
+      *) ;;
+    esac
     git add CHANGELOG.md README.md skills
     git commit --quiet -m "${subject}"
     git tag -a -m release v1.2.3
     if [[ ${scenario} == wrong-subject ]]; then
       assert_release_refused 'chore: release v1.2.3'
+    elif [[ ${scenario} == wrong-template ]]; then
+      assert_release_refused 'Expected template version 1.2.3'
     else
       assert_release_refused 'README.md' 'outdated release examples'
     fi

@@ -51,7 +51,7 @@ jobs:
 
       - name: Append install instructions to release notes
         run: |
-          sed "s/OBB_VERSION=vX.Y.Z/OBB_VERSION=${GITHUB_REF_NAME}/" <<'EOF' >> "${{ steps.release_notes.outputs.release_notes }}"
+          sed "s/OBB_VERSION=X.Y.Z/OBB_VERSION=${GITHUB_REF_NAME#v}/" <<'EOF' >> "${{ steps.release_notes.outputs.release_notes }}"
 
           ## Install
 
@@ -63,7 +63,7 @@ jobs:
           `OBB_VERSION` environment variable to select a specific version:
 
           ```bash
-          curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION=vX.Y.Z bash
+          curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION=X.Y.Z bash
           ```
 
           The installer verifies the SHA256 checksums of all three OBB files before installation.
