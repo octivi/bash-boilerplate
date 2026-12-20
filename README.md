@@ -452,9 +452,29 @@ docker run --rm -v "$PWD":/work:ro -w /work bash:4.4 \
   bash -ec 'source ./octivi-bash-boilerplate; print "Hello from Bash $BASH_VERSION"'
 ```
 
-To exercise the full test suite, run `./tests/run` with Bash 4.4 first in `PATH` in an environment
-that provides the required GNU utilities and test tools. Bash 3.2 is below the supported minimum.
-The following command tests that the full library rejects it with a nonzero exit status:
+To exercise the full test suite, use a local Bash 4.4 installation or an isolated environment
+with Bash 4.4 and GNU coreutils, Git, curl, awk, sed, grep, diffutils, tar, findutils, and
+`script` and `setsid` from util-linux. Put the directory containing the Bash 4.4 executable
+first in `PATH` so that child scripts using `#!/usr/bin/env bash` also run with Bash 4.4.
+For example, with Bash 4.4 installed in `/opt/bash-4.4/bin`, run from the project root:
+
+```bash
+(
+  set -e
+  export PATH="/opt/bash-4.4/bin:${PATH}"
+  bash --version
+  bash -c '[[ ${BASH_VERSINFO[0]} == 4 && ${BASH_VERSINFO[1]} == 4 ]]'
+  ./tests/run
+  ./tests/check-embedded-obb
+  ./tests/validate-skills
+)
+```
+
+Repeat the three test commands with your normal Bash executable first in `PATH` and record
+its version with `bash --version`.
+
+Bash 3.2 is below the supported minimum. The following command tests that the full library
+rejects it with a nonzero exit status:
 
 ```bash
 docker run --rm -v "$PWD":/work:ro -w /work bash:3.2 \
