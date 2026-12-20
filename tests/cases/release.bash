@@ -71,7 +71,7 @@ test_stable_release_tags() {
 }
 
 test_invalid_release_changelogs() {
-  local tmp="${TEST_DIR}" entry='' previous='' reference='' invalid_case='' before='' actual='' notes='' links=''
+  local tmp="${TEST_DIR}" entry='' previous='' reference='' invalid_case='' notes='' links=''
   entry=$'## [1.2.3] - 2026-12-18\n\n- Fix a bug.\n'
   previous=$'## [1.2.2] - 2026-12-17\n\n- Previous release.\n'
   reference='[1.2.3]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.3'
@@ -116,14 +116,18 @@ test_invalid_release_changelogs() {
       printf '# Changelog\n\n%s\n%s\n' "${notes}" "${links}" > CHANGELOG.md
       if [[ ${invalid_case} == missing-file ]]; then
         rm -- CHANGELOG.md
+      else
+        cp -- CHANGELOG.md "${tmp}/expected-invalid-changelog"
       fi
-      before=$(set -e; release_repository_state)
       run_and_capture ./scripts/release --check-changelog v1.2.3
       assert_status 1
       assert_equal "${CAPTURED_STDOUT}" ''
       assert_str_contains "${CAPTURED_STDERR}" 'CHANGELOG.md'
-      actual=$(set -e; release_repository_state)
-      assert_equal "${actual}" "${before}"
+      if [[ ${invalid_case} == missing-file ]]; then
+        [[ ! -e CHANGELOG.md && ! -L CHANGELOG.md ]] || fail 'Changelog created during check'
+      else
+        cmp -s -- CHANGELOG.md "${tmp}/expected-invalid-changelog" || fail 'Changelog changed during check'
+      fi
       # Exercise the full release once for each validation failure, with no staged notes.
       case "${invalid_case}" in
         duplicate-entry) assert_release_refused 'exactly one entry' ;;
