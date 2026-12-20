@@ -107,11 +107,13 @@ function usage() {
   printf '%s\n' "${help_text}" >&2
 }
 
+readonly __time_format='%Y-%m-%dT%H:%M:%S%z'
+
 # Print the current ISO 8601 timestamp (2020-02-11T08:56:00+0000) to stdout.
 # Usage: now
 #        echo "$(now)"
 function now() {
-  printf '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+  printf "%(${__time_format})T" -1
 }
 
 # Call a function for each input line, including empty lines and a final line without LF.
@@ -130,15 +132,12 @@ function __read_stdin_lines() {
 # Usage: echo "message to print on stdout" | print
 #        print [message to print on stdout]
 function print() {
-  local timestamp='' IFS=' '
+  local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines print
     return
   fi
-  # now returns the status of its single printf command.
-  # shellcheck disable=SC2310,SC2311
-  timestamp="$(now)" || return
-  printf '%s %s\n' "${timestamp}" "$*"
+  printf "%(${__time_format})T %s\n" -1 "$*"
 }
 
 # Format a labelled message with the configured color and pass it to print.

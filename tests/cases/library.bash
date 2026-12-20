@@ -196,7 +196,6 @@ prepare_logging_probes() {
   cp "${OBB_HEADER_TEMPLATE}" "${probe}-embedded"
   cat <<'EOF' >> "${probe}-embedded"
 main() {
-  now() { builtin printf 'TIME'; }
   case "$1" in
     fail-first-write)
       shift
@@ -235,7 +234,10 @@ EOF
 source "${OBB_PATH}"
 main "$@"
 EOF
-  cat "${OBB_FULL_TEMPLATE}" >> "${probe}-embedded"
+  # Use a fixed timestamp format in a private copy for literal output assertions.
+  sed 's/^readonly __time_format=.*/readonly __time_format=TIME/' "${OBB_FULL_TEMPLATE}" > "${probe}-library"
+  export OBB_PATH="${probe}-library"
+  cat "${OBB_PATH}" >> "${probe}-embedded"
 }
 
 run_logger_pipeline() {
@@ -300,6 +302,24 @@ test_logging_literal_arguments() {
     assert_process_output 42 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" die 42 "${args[@]}"
     assert_process_output 73 '' $'TIME \x1b[0;31mERROR: '"${message}"$'\x1b[0m\n' bash "${probe}" inherited-status "${args[@]}"
   done
+}
+
+test_logging_timestamp() {
+  local pattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}-0500$'
+  local lines
+  run_and_capture env TZ=EST5 bash -c 'source "$1"; now' _ "${OBB_FULL_TEMPLATE}"
+  assert_status 0
+  [[ ${CAPTURED_STDOUT} =~ ${pattern} ]] || fail "Invalid now timestamp: ${CAPTURED_STDOUT}"
+  lines=$(wc -l < "${TEST_DIR}/capture.stdout")
+  assert_equal "${lines}" 0
+  assert_equal "${CAPTURED_STDERR}" ''
+  run_and_capture env TZ=EST5 bash -c 'source "$1"; print abc' _ "${OBB_FULL_TEMPLATE}"
+  assert_status 0
+  [[ ${CAPTURED_STDOUT% abc} =~ ${pattern} ]] || fail "Invalid print timestamp: ${CAPTURED_STDOUT}"
+  assert_str_contains "${CAPTURED_STDOUT}" ' abc'
+  lines=$(wc -l < "${TEST_DIR}/capture.stdout")
+  assert_equal "${lines}" 1
+  assert_equal "${CAPTURED_STDERR}" ''
 }
 
 test_die_write_failures() {
@@ -429,6 +449,7 @@ run_library_tests() {
   run_test "readme_examples" test_readme_examples
   run_test "logging_pipelines" test_logging_pipelines
   run_test "logging_literal_arguments" test_logging_literal_arguments
+  run_test "logging_timestamp" test_logging_timestamp
   run_test "die_write_failures" test_die_write_failures
   run_test "spinner" test_spinner
   run_test "header_dirname_failure_propagates" test_header_dirname_failure_propagates
