@@ -18,7 +18,7 @@ prepare_installer_fixture() {
   cp -R "${release_dir}" "${older_release_dir}"
   for asset in octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do
     printf '\n# Older release\n' >> "${older_release_dir}/${asset}"
-    (cd "${older_release_dir}" && sha256sum "${asset}" > "${asset}.sha256")
+    (cd "${older_release_dir}" && sha256sum "${asset}" > "${asset}.sha256sum")
   done
 
   # Rewrite the destination in a private copy and verify it before any installer invocation.
@@ -149,26 +149,27 @@ test_installer_validates_downloads() {
   done
 
   # Corrupt the last artifact or its manifest to prove all checks precede any write.
-  cp "${release_dir}/${asset}.sha256" "${tmp}/valid.sha256"
+  cp "${release_dir}/${asset}.sha256sum" "${tmp}/valid.sha256sum"
   cp "${release_dir}/${asset}" "${tmp}/valid-asset"
-  for invalid_case in foreign-name multiple-records wrong-hash uppercase binary no-lf empty missing-manifest empty-asset bad-syntax; do
-    cp "${tmp}/valid.sha256" "${release_dir}/${asset}.sha256"
+  for invalid_case in foreign-name multiple-records wrong-hash uppercase binary no-lf empty missing-manifest old-manifest empty-asset bad-syntax; do
+    cp "${tmp}/valid.sha256sum" "${release_dir}/${asset}.sha256sum"
     cp "${tmp}/valid-asset" "${release_dir}/${asset}"
     case "${invalid_case}" in
-      foreign-name) cp "${release_dir}/octivi-bash-boilerplate.sha256" "${release_dir}/${asset}.sha256" ;;
-      multiple-records) cat "${tmp}/valid.sha256" >> "${release_dir}/${asset}.sha256" ;;
-      wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${release_dir}/${asset}.sha256" ;;
-      uppercase) sed -i -E 's/^[0-9a-f]{64}/\U&/' "${release_dir}/${asset}.sha256" ;;
-      binary) sed -i 's/  / */' "${release_dir}/${asset}.sha256" ;;
-      no-lf) truncate -s -1 "${release_dir}/${asset}.sha256" ;;
-      empty) : > "${release_dir}/${asset}.sha256" ;;
-      missing-manifest) rm "${release_dir}/${asset}.sha256" ;;
+      foreign-name) cp "${release_dir}/octivi-bash-boilerplate.sha256sum" "${release_dir}/${asset}.sha256sum" ;;
+      multiple-records) cat "${tmp}/valid.sha256sum" >> "${release_dir}/${asset}.sha256sum" ;;
+      wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${release_dir}/${asset}.sha256sum" ;;
+      uppercase) sed -i -E 's/^[0-9a-f]{64}/\U&/' "${release_dir}/${asset}.sha256sum" ;;
+      binary) sed -i 's/  / */' "${release_dir}/${asset}.sha256sum" ;;
+      no-lf) truncate -s -1 "${release_dir}/${asset}.sha256sum" ;;
+      empty) : > "${release_dir}/${asset}.sha256sum" ;;
+      missing-manifest) rm "${release_dir}/${asset}.sha256sum" ;;
+      old-manifest) mv "${release_dir}/${asset}.sha256sum" "${release_dir}/${asset}.sha256" ;;
       empty-asset|bad-syntax)
         : > "${release_dir}/${asset}"
         if [[ ${invalid_case} == bad-syntax ]]; then
           printf 'if\n' > "${release_dir}/${asset}"
         fi
-        (cd "${release_dir}" && sha256sum "${asset}" > "${asset}.sha256")
+        (cd "${release_dir}" && sha256sum "${asset}" > "${asset}.sha256sum")
         ;;
       *) fail "Unknown installer test case: ${invalid_case}" ;;
     esac
@@ -253,7 +254,7 @@ test_installer_retries_failed_write() {
   assert_status 73
   assert_str_not_contains "${CAPTURED_STDOUT}" ' installed.'
   assert_str_contains "${CAPTURED_STDERR}" "Cannot install ${INSTALL_DEST}/octivi-bash-boilerplate-header"
-  assert_str_contains "${CAPTURED_STDERR}" 'curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION=9.9.9 bash'
+  assert_str_contains "${CAPTURED_STDERR}" 'curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v9.9.9/install | OBB_VERSION=9.9.9 bash'
   assert_equal "$(<"${INSTALL_LOG}")" "${INSTALL_DEST}/octivi-bash-boilerplate"$'\n'"${INSTALL_DEST}/octivi-bash-boilerplate-header"
   cmp -s "${RELEASE_ROOT}/v9.9.9/octivi-bash-boilerplate" "${INSTALL_DEST}/octivi-bash-boilerplate" || fail 'First write was not completed'
   for asset in octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do

@@ -492,24 +492,25 @@ test_invalid_update_downloads() {
   local tmp="${TEST_DIR}" invalid_case=''
   local asset=octivi-bash-boilerplate-header
   local release_dir="${tmp}/release/v1.3.0"
-  local manifest="${release_dir}/${asset}.sha256"
+  local manifest="${release_dir}/${asset}.sha256sum"
   create_local_release "${release_dir}" octivi-bash-boilerplate "${asset}"
   create_update_targets "${tmp}"
-  cp -- "${manifest}" "${tmp}/valid.sha256"
+  cp -- "${manifest}" "${tmp}/valid.sha256sum"
   cp -- "${release_dir}/${asset}" "${tmp}/valid-asset"
   export OBB_RELEASE_BASE_URL="file://${tmp}/release"
 
   # Damage the last artifact or its manifest after preparing a valid full library.
-  for invalid_case in missing-manifest foreign-name multiple-records wrong-hash malformed-hash uppercase binary no-lf empty extra-blank-line tampered-asset; do
-    cp -- "${tmp}/valid.sha256" "${manifest}"
+  for invalid_case in missing-manifest old-manifest foreign-name multiple-records wrong-hash malformed-hash uppercase binary no-lf empty extra-blank-line tampered-asset; do
+    cp -- "${tmp}/valid.sha256sum" "${manifest}"
     cp -- "${tmp}/valid-asset" "${release_dir}/${asset}"
     case "${invalid_case}" in
       missing-manifest) rm -- "${manifest}" ;;
+      old-manifest) mv -- "${manifest}" "${release_dir}/${asset}.sha256" ;;
       foreign-name)
-        cp -- "${release_dir}/octivi-bash-boilerplate.sha256" "${manifest}"
+        cp -- "${release_dir}/octivi-bash-boilerplate.sha256sum" "${manifest}"
         printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
         ;;
-      multiple-records) cat "${release_dir}/octivi-bash-boilerplate.sha256" >> "${manifest}" ;;
+      multiple-records) cat "${release_dir}/octivi-bash-boilerplate.sha256sum" >> "${manifest}" ;;
       wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${manifest}" ;;
       malformed-hash) printf 'invalid  %s\n' "${asset}" > "${manifest}" ;;
       uppercase) sed -i -E 's/^[0-9a-f]{64}/\U&/' "${manifest}" ;;
@@ -524,7 +525,7 @@ test_invalid_update_downloads() {
     run_and_capture "${UPDATE_OBB}" -u 1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
     assert_status 1
     assert_equal "${CAPTURED_STDOUT}" ''
-    assert_str_contains "${CAPTURED_STDERR}" "${asset}.sha256"
+    assert_str_contains "${CAPTURED_STDERR}" "${asset}.sha256sum"
     assert_update_targets_unchanged "${tmp}"
   done
 }
@@ -568,7 +569,7 @@ test_invalid_update_sources() {
   local release_dir="${tmp}/release/v1.3.0"
   create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
   printf '# OBB:STRIP-BEGIN\n' >> "${release_dir}/octivi-bash-boilerplate-header"
-  (cd -- "${release_dir}" && sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256)
+  (cd -- "${release_dir}" && sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256sum)
   run_and_capture env OBB_RELEASE_BASE_URL="file://${tmp}/release" \
     "${UPDATE_OBB}" --use 1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
   assert_status 1

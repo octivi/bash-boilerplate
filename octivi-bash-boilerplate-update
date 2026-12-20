@@ -65,7 +65,7 @@ download_asset() {
 verify_checksum_file() {
   local dir="$1"
   local artifact="$2"
-  local checksum_file="${artifact}.sha256"
+  local checksum_file="${artifact}.sha256sum"
 
   # Compare the complete checksum record for the expected artifact.
   if ! (
@@ -349,7 +349,7 @@ main() {
 
     for artifact in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
       download_asset "${base_url}/${artifact}" "${source_dir}/${artifact}"
-      download_asset "${base_url}/${artifact}.sha256" "${source_dir}/${artifact}.sha256"
+      download_asset "${base_url}/${artifact}.sha256sum" "${source_dir}/${artifact}.sha256sum"
       verify_checksum_file "${source_dir}" "${artifact}"
     done
   fi

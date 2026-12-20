@@ -45,13 +45,13 @@ jobs:
 
       - name: Generate SHA256 checksum
         run: |
-          sha256sum octivi-bash-boilerplate > octivi-bash-boilerplate.sha256
-          sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256
-          sha256sum octivi-bash-boilerplate-update > octivi-bash-boilerplate-update.sha256
+          for artifact in octivi-bash-boilerplate{,-header,-update}; do
+            sha256sum -- "${artifact}" > "${artifact}.sha256sum"
+          done
 
       - name: Append install instructions to release notes
         run: |
-          sed "s/OBB_VERSION=X.Y.Z/OBB_VERSION=${GITHUB_REF_NAME#v}/" <<'EOF' >> "${{ steps.release_notes.outputs.release_notes }}"
+          sed "s/X\.Y\.Z/${GITHUB_REF_NAME#v}/g" <<'EOF' >> "${{ steps.release_notes.outputs.release_notes }}"
 
           ## Install
 
@@ -59,11 +59,10 @@ jobs:
           curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash
           ```
 
-          We recommend using the latest installer, even when installing an earlier OBB release. Set the
-          `OBB_VERSION` environment variable to select a specific version:
+          Install this specific release:
 
           ```bash
-          curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | OBB_VERSION=X.Y.Z bash
+          curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/vX.Y.Z/install | OBB_VERSION=X.Y.Z bash
           ```
 
           The installer verifies the SHA256 checksums of all three OBB files before installation.
@@ -91,11 +90,11 @@ jobs:
           files: |
             ./install
             ./octivi-bash-boilerplate
-            ./octivi-bash-boilerplate.sha256
+            ./octivi-bash-boilerplate.sha256sum
             ./octivi-bash-boilerplate-header
-            ./octivi-bash-boilerplate-header.sha256
+            ./octivi-bash-boilerplate-header.sha256sum
             ./octivi-bash-boilerplate-update
-            ./octivi-bash-boilerplate-update.sha256
+            ./octivi-bash-boilerplate-update.sha256sum
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

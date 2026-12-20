@@ -135,6 +135,6 @@ create_local_release() (
   cd -- "${directory}" || exit
   # Generate each manifest from within the release directory to record the asset's basename.
   for asset in "$@"; do
-    sha256sum -- "${asset}" > "${asset}.sha256"
+    sha256sum -- "${asset}" > "${asset}.sha256sum"
   done
 )
