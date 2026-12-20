@@ -443,8 +443,10 @@ readonly __c_error="${__c_red}"
 readonly __c_warning="${__c_yellow}"
 readonly __c_ok="${__c_green}"
 
-# Print '#/' comments or fallback help to stderr, returning nonzero on failure.
+# Print '#/' comments from the script or fallback help text to stderr.
+#
 # Usage: usage [fallback_help]
+# Returns: 0 on success, 1 if help is unavailable, or the read/write error status.
 function usage() {
   local help_text=''
   if [[ -n ${__my_path:-} ]]; then
@@ -461,14 +463,19 @@ function usage() {
 
 readonly __time_format='%Y-%m-%dT%H:%M:%S%z'
 
-# Print the current ISO 8601 timestamp (2020-02-11T08:56:00+0000) to stdout.
+# Print the current ISO 8601 timestamp (2020-02-11T08:56:00+0000) to stdout
+# without a trailing newline.
+#
 # Usage: now
 #        echo "$(now)"
+# Returns: 0 on success or the printf error status.
 function now() {
   printf "%(${__time_format})T" -1
 }
 
-# Call a function for each input line, including empty lines and a final line without LF.
+# Call a function for each stdin line, passing the line after any supplied arguments.
+# Preserve empty lines and a final line without a newline.
+#
 # Usage: __read_stdin_lines <function_name> [args ...]
 # Returns: 0 when all calls succeed, otherwise the last nonzero callback status.
 function __read_stdin_lines() {
@@ -482,8 +489,10 @@ function __read_stdin_lines() {
 
 # Print a timestamped message to stdout, joining literal arguments with single spaces.
 # With no arguments and piped stdin, print one message per input line.
-# Usage: echo "message to print on stdout" | print
-#        print [message to print on stdout]
+#
+# Usage: print [message ...]
+#        echo "message" | print
+# Returns: 0 on success or the last nonzero write status.
 function print() {
   local IFS=' '
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
@@ -493,8 +502,11 @@ function print() {
   printf "%(${__time_format})T %s\n" -1 "$*"
 }
 
-# Format a labelled message with the configured color and pass it to print.
+# Print a labelled, timestamped message to stdout, using color when enabled.
+# With no message arguments and piped stdin, print one message per input line.
+#
 # Usage: __print_labelled <label> <color> [message ...]
+# Returns: 0 on success or the last nonzero write status.
 function __print_labelled() {
   local label="$1" color="$2" IFS=' '
   shift 2
@@ -510,29 +522,41 @@ function __print_labelled() {
 }
 
 # Print a timestamped ERROR message to stderr.
-# Usage: echo "message to print on stderr" | error
-#        error [message to print on stderr]
+# With no arguments and piped stdin, print one message per input line.
+#
+# Usage: error [message ...]
+#        echo "message" | error
+# Returns: 0 on success or the last nonzero write status.
 function error() {
   __print_labelled ERROR "${__c_error}" "$@" >&2
 }
 
 # Print a timestamped WARN message to stderr.
-# Usage: echo "message to print on stderr" | warning
-#        warning [message to print on stderr]
+# With no arguments and piped stdin, print one message per input line.
+#
+# Usage: warning [message ...]
+#        echo "message" | warning
+# Returns: 0 on success or the last nonzero write status.
 function warning() {
   __print_labelled WARN "${__c_warning}" "$@" >&2
 }
 
 # Print a timestamped OK message to stdout.
-# Usage: echo "message to print on stdout" | ok
-#        ok [message to print on stdout]
+# With no arguments and piped stdin, print one message per input line.
+#
+# Usage: ok [message ...]
+#        echo "message" | ok
+# Returns: 0 on success or the last nonzero write status.
 function ok() {
   __print_labelled OK "${__c_ok}" "$@"
 }
 
 # Print a three-line timestamped heading to stdout.
-# Usage: echo "header to print on stdout" | header
-#        header [message to print on stdout]
+# With no arguments and piped stdin, print one heading per input line.
+#
+# Usage: header [message ...]
+#        echo "heading" | header
+# Returns: 0 on success or the last nonzero write status.
 function header() {
   if (($# == 0)) && [[ -p /dev/stdin ]]; then
     __read_stdin_lines header
@@ -549,19 +573,17 @@ function header() {
   return "${status}"
 }
 
-################################################################################
-# Show a rotating spinner on stdout
+# Show a rotating spinner when stdout is a terminal and a controlling terminal is available.
+# Default to 'dots', with 'line' used for non-UTF-8 locales or unknown spinner names.
 #
-# Based on https://mywiki.wooledge.org/BashFAQ/034 and vendored 1-char spinners
-# from https://github.com/sindresorhus/cli-spinners/blob/main/spinners.json
-#
-# Usage: spin [spinner_name, defaults to 'dots'] &
+# Usage: spin [spinner_name] &
 #        spin_pid=$!
 #        # long-running commands here
 #        stop_spin "${spin_pid}"
+# Returns: 0 when animation is skipped, or a nonzero status on failure.
 #
-# Outputs: spinner animation only when stdout and a controlling terminal are available
-################################################################################
+# Based on https://mywiki.wooledge.org/BashFAQ/034 and vendored 1-char spinners
+# from https://github.com/sindresorhus/cli-spinners/blob/main/spinners.json
 function spin() {
   [[ -t 1 ]] || return 0
 
@@ -603,12 +625,12 @@ function spin() {
   } <> <(:)
 }
 
-################################################################################
-# Stop a spinner started in the background by the calling shell
+# Stop and reap a spinner started in the background by the calling shell.
 #
-# Usage: stop_spin "${spin_pid}"
-# Returns: 0 on normal completion or SIGTERM, otherwise the child's exit status
-################################################################################
+# Usage: stop_spin <spin_pid>
+#        stop_spin "${spin_pid}"
+# Returns: 0 on normal completion or SIGTERM, 2 for an invalid PID,
+#          otherwise the child's exit status.
 function stop_spin() {
   local spin_pid="${1:-}" status=0
   [[ ${spin_pid} =~ ^[1-9][0-9]*$ ]] || return 2
@@ -623,9 +645,13 @@ function stop_spin() {
 
 # Print an optional message and exit with the given or previous command status.
 # Messages go to stdout for status 0 and stderr for other statuses.
+#
+# Usage: die [status] [message ...]
+#        some_command || die 2 "Command failed"
+# Exit status: the selected status, or the write error status if logging fails
+#              with a selected status of 0.
+#
 # Based on https://mywiki.wooledge.org/BashFAQ/101
-# Usage: some_command || die [status code] [message to print on exit]
-#        die [status code] [message to print on exit]
 function die() {
   # Capture the previous command status before inspecting arguments.
   local ret=$?
@@ -648,36 +674,47 @@ function die() {
   exit "${ret}"
 }
 
-# Return 0 if Bash meets the requested major and minor version, or 1 if it is older.
+# Check whether Bash meets the requested major and minor version.
+#
 # Usage: require_bash_version <major> <minor>
 #        require_bash_version 4 4 || die 2 "At least Bash 4.4 is required"
+# Returns: 0 if the version requirement is met, 1 otherwise.
 function require_bash_version() {
   (( BASH_VERSINFO[0] > $1 || (BASH_VERSINFO[0] == $1 && BASH_VERSINFO[1] >= $2) ))
 }
 
-# Return 0 if the requested command can be found in PATH, or 1 if unavailable.
-# Usage: require_command <required command>
+# Check whether the requested command can be found in PATH.
+#
+# Usage: require_command <command>
 #        require_command curl || die 2 "Cannot find 'curl'. Install 'curl' package"
 #        require_command curl || die 2
+# Returns: 0 if the command is found, 1 otherwise.
 function require_command() {
   type -P "$1" > /dev/null
 }
 
-# Return 0 if the effective user is root, or 1 otherwise.
-# Usage: require_root || die 2 "This script must be run as root"
+# Check whether the effective user is root.
+#
+# Usage: require_root
+#        require_root || die 2 "This script must be run as root"
 #        require_root && die 2 "This script must not be run as root"
+# Returns: 0 if the effective user is root, 1 otherwise.
 function require_root() {
   (( EUID == 0 ))
 }
 
-# Return 0 if stdout is not a terminal, including pipes and file redirection. Return 1 otherwise.
+# Check whether stdout is a non-terminal, such as a pipe or file.
+#
 # Usage: is_piped
+# Returns: 0 if stdout is not a terminal, 1 otherwise.
 function is_piped() {
   [[ ! -t 1 ]]
 }
 
-# Return 0 if the current call stack contains a source frame, or 1 otherwise.
+# Check whether the current call stack contains a source frame.
+#
 # Usage: is_sourced
+# Returns: 0 if a source frame is present, 1 otherwise.
 function is_sourced() {
   # Bash adds a source frame for both "source" and ".".
   local frame
@@ -689,9 +726,12 @@ function is_sourced() {
   return 1
 }
 
-# Return 0 for an interactive shell or terminal stdin, or 1 otherwise.
-# Based on https://mywiki.wooledge.org/BashFAQ/109
+# Check whether the shell is interactive or stdin is a terminal.
+#
 # Usage: is_interactive
+# Returns: 0 for an interactive shell or terminal stdin, 1 otherwise.
+#
+# Based on https://mywiki.wooledge.org/BashFAQ/109
 function is_interactive() {
   [[ $- == *i* || -t 0 ]]
 }

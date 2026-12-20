@@ -55,13 +55,15 @@
   that have already exited. ([`2621270`](https://github.com/octivi/bash-boilerplate/commit/2621270))
   (Marcin Engelmann)
 - Add a release command that validates stable tags and dated changelog entries, stamps README
-  examples and skill templates, creates an annotated tag and atomically pushes it with `main`.
-  Support retrying interrupted releases.
-  ([`76cd4b7`](https://github.com/octivi/bash-boilerplate/commit/76cd4b7),
+  examples and skill templates, formats README and changelog with Prettier, creates an annotated tag
+  and atomically pushes it with `main`. Support retrying interrupted releases. Prettier is required
+  to prepare a release. ([`76cd4b7`](https://github.com/octivi/bash-boilerplate/commit/76cd4b7),
   [`6634fe9`](https://github.com/octivi/bash-boilerplate/commit/6634fe9),
   [`7782061`](https://github.com/octivi/bash-boilerplate/commit/7782061),
   [`d383275`](https://github.com/octivi/bash-boilerplate/commit/d383275),
-  [`a80536b`](https://github.com/octivi/bash-boilerplate/commit/a80536b)) (Marcin Engelmann)
+  [`a80536b`](https://github.com/octivi/bash-boilerplate/commit/a80536b),
+  [`d7c2bc6`](https://github.com/octivi/bash-boilerplate/commit/d7c2bc6),
+  [`8a55eda`](https://github.com/octivi/bash-boilerplate/commit/8a55eda)) (Marcin Engelmann)
 
 ### Removed
 
