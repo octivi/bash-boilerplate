@@ -116,7 +116,7 @@ Install the latest release:
 To install a specific release, use its installer and set `OBB_VERSION`:
 
 ```bash
-release_version=X.Y.Z
+release_version=2.0.0
 (set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v${release_version}/install | OBB_VERSION="${release_version}" bash)
 ```
 
@@ -148,7 +148,7 @@ Install all OBB files with checksum verification:
 ```yaml
 - name: "Install Octivi Bash Boilerplate files"
   vars:
-    release_version: X.Y.Z
+    release_version: 2.0.0
   ansible.builtin.get_url:
     # or use releases/latest/download/... URLs if you always want the latest release
     url:
@@ -255,7 +255,7 @@ status.
 To pin the inserted block to a specific release:
 
 ```bash
-release_version=X.Y.Z
+release_version=2.0.0
 /usr/local/share/octivi-bash-boilerplate-update -u "${release_version}" ./your-script
 ```
 
@@ -314,7 +314,7 @@ following examples.
 
 ```bash
 /usr/local/share/octivi-bash-boilerplate-update ./script-a ./script-b
-release_version=X.Y.Z
+release_version=2.0.0
 /usr/local/share/octivi-bash-boilerplate-update -u "${release_version}" ./script-a
 /usr/local/share/octivi-bash-boilerplate-update ./script-with-both-blocks
 ```
@@ -356,7 +356,7 @@ read-and-write operation.
 The updater writes explicit markers around embedded blocks:
 
 ```bash
-# >>> OBB:BEGIN variant=full source=github version=X.Y.Z
+# >>> OBB:BEGIN variant=full source=github version=2.0.0
 ...
 # <<< OBB:END
 ```

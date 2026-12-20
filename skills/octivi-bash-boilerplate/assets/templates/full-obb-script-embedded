@@ -5,7 +5,7 @@
 #/ Usage: script.sh [name]
 #/   -h, --help  Show this help.
 
-# >>> OBB:BEGIN variant=header source=local version=local
+# >>> OBB:BEGIN variant=header source=local version=2.0.0
 ################################################################################
 # Octivi Bash Boilerplate (OBB) Header
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
@@ -41,7 +41,7 @@ main() {
 #   octivi-bash-boilerplate-update ./script.sh
 #
 # Generated full OBB block invokes main "$@" automatically when run directly.
-# >>> OBB:BEGIN variant=full source=local version=local
+# >>> OBB:BEGIN variant=full source=local version=2.0.0
 # SPDX-FileCopyrightText: 2016-2026  IMAGIN sp. z o.o.
 # SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
 # SPDX-License-Identifier: MIT

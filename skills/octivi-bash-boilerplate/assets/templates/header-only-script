@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# >>> OBB:BEGIN variant=header source=local version=local
+# >>> OBB:BEGIN variant=header source=local version=2.0.0
 ################################################################################
 # Octivi Bash Boilerplate (OBB) Header
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
