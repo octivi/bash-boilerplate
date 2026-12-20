@@ -40,18 +40,7 @@ tmp_dir=''
 
 verify_checksum_file() {
   local artifact="$1"
-  LC_ALL=C awk -v artifact="${artifact}" '
-    NR == 1 {
-      digest = substr($0, 1, 64)
-      separator = substr($0, 65, 2)
-      valid = length(digest) == 64 && digest !~ /[^0-9a-fA-F]/ &&
-              (separator == "  " || separator == " *") && substr($0, 67) == artifact
-    }
-    END {
-      if (NR != 1 || !valid) exit 1
-      print tolower(digest) "  " artifact
-    }
-  ' "${artifact}.sha256" | sha256sum -c - || {
+  sha256sum -- "${artifact}" | cmp -s -- - "${artifact}.sha256" || {
     printf 'Checksum verification failed: %s\n' "${artifact}.sha256" >&2
     return 1
   }

@@ -71,21 +71,10 @@ verify_checksum_file() {
   local artifact="$2"
   local checksum_file="${artifact}.sha256"
 
-  # Validate the entire manifest before constructing a record for the expected artifact.
+  # Compare the complete checksum record for the expected artifact.
   if ! (
-    cd "${dir}" &&
-      LC_ALL=C awk -v artifact="${artifact}" '
-        NR == 1 {
-          digest = substr($0, 1, 64)
-          separator = substr($0, 65, 2)
-          valid = length(digest) == 64 && digest !~ /[^0-9a-fA-F]/ &&
-                  (separator == "  " || separator == " *") && substr($0, 67) == artifact
-        }
-        END {
-          if (NR != 1 || !valid) exit 1
-          print tolower(digest) "  " artifact
-        }
-      ' "${checksum_file}" | sha256sum -c - > /dev/null
+    cd -- "${dir}" &&
+      sha256sum -- "${artifact}" | cmp -s -- - "${checksum_file}"
   ) 2>/dev/null; then
     error "Checksum verification failed: ${checksum_file}"
     return 1

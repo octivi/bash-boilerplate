@@ -147,13 +147,16 @@ test_installer_validates_downloads() {
   # Corrupt the last artifact or its manifest to prove all checks precede any write.
   cp "${release_dir}/${asset}.sha256" "${tmp}/valid.sha256"
   cp "${release_dir}/${asset}" "${tmp}/valid-asset"
-  for invalid_case in foreign-name multiple-records wrong-hash empty missing-manifest empty-asset bad-syntax; do
+  for invalid_case in foreign-name multiple-records wrong-hash uppercase binary no-lf empty missing-manifest empty-asset bad-syntax; do
     cp "${tmp}/valid.sha256" "${release_dir}/${asset}.sha256"
     cp "${tmp}/valid-asset" "${release_dir}/${asset}"
     case "${invalid_case}" in
       foreign-name) cp "${release_dir}/octivi-bash-boilerplate.sha256" "${release_dir}/${asset}.sha256" ;;
       multiple-records) cat "${tmp}/valid.sha256" >> "${release_dir}/${asset}.sha256" ;;
       wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${release_dir}/${asset}.sha256" ;;
+      uppercase) sed -i -E 's/^[0-9a-f]{64}/\U&/' "${release_dir}/${asset}.sha256" ;;
+      binary) sed -i 's/  / */' "${release_dir}/${asset}.sha256" ;;
+      no-lf) truncate -s -1 "${release_dir}/${asset}.sha256" ;;
       empty) : > "${release_dir}/${asset}.sha256" ;;
       missing-manifest) rm "${release_dir}/${asset}.sha256" ;;
       empty-asset|bad-syntax)
@@ -183,6 +186,7 @@ test_installer_from_local_file_url() {
   run_and_capture bash -o pipefail -c '"${REAL_CURL}" -fsSL "$1" | bash' _ "file://${tmp}/install"
   assert_status 0
   assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate v9.9.9 installed.'
+  assert_str_not_contains "${CAPTURED_STDOUT}" ': OK'
   assert_str_contains "${CAPTURED_STDOUT}" "Updater: ${INSTALL_DEST}/octivi-bash-boilerplate-update"
   assert_installed_release "${RELEASE_ROOT}/v9.9.9"
   assert_equal "$(<"${LATEST_LOG}")" latest
@@ -257,6 +261,7 @@ test_installer_retries_failed_write() {
   run_and_capture env OBB_VERSION=v9.9.9 bash "${tmp}/install"
   assert_status 0
   assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate v9.9.9 installed.'
+  assert_str_not_contains "${CAPTURED_STDOUT}" ': OK'
   assert_str_contains "${CAPTURED_STDOUT}" "Updater: ${INSTALL_DEST}/octivi-bash-boilerplate-update"
   assert_installed_release "${RELEASE_ROOT}/v9.9.9"
   assert_equal "$(<"${LATEST_LOG}")" latest

@@ -503,7 +503,7 @@ test_invalid_update_downloads() {
   export OBB_RELEASE_BASE_URL="file://${tmp}/release"
 
   # Damage the last artifact or its manifest after preparing a valid full library.
-  for invalid_case in missing-manifest foreign-name multiple-records wrong-hash malformed-hash empty extra-blank-line tampered-asset; do
+  for invalid_case in missing-manifest foreign-name multiple-records wrong-hash malformed-hash uppercase binary no-lf empty extra-blank-line tampered-asset; do
     cp -- "${tmp}/valid.sha256" "${manifest}"
     cp -- "${tmp}/valid-asset" "${release_dir}/${asset}"
     case "${invalid_case}" in
@@ -515,6 +515,9 @@ test_invalid_update_downloads() {
       multiple-records) cat "${release_dir}/octivi-bash-boilerplate.sha256" >> "${manifest}" ;;
       wrong-hash) printf '%064d  %s\n' 0 "${asset}" > "${manifest}" ;;
       malformed-hash) printf 'invalid  %s\n' "${asset}" > "${manifest}" ;;
+      uppercase) sed -i -E 's/^[0-9a-f]{64}/\U&/' "${manifest}" ;;
+      binary) sed -i 's/  / */' "${manifest}" ;;
+      no-lf) truncate -s -1 "${manifest}" ;;
       empty) : > "${manifest}" ;;
       extra-blank-line) printf '\n' >> "${manifest}" ;;
       tampered-asset) printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}" ;;
