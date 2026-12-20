@@ -368,12 +368,12 @@ The updater writes explicit markers around embedded blocks:
 ## Release compatibility
 
 Support for executing scripts from stdin and `bash -c`, fallback text in `usage`, literal logging
-and the `stop_spin` helper were introduced in the development code after v1.3.0. Releases v1.1.0
+and the `stop_spin` helper are available starting with v2.0.0. Releases v1.1.0
 through v1.3.0 require a script file when using the header, and their full library extracts help
 from that file. Use `bash ./your-script -h` with those releases. Their spinner is stopped by
 killing and waiting for its process.
 
-In the current code, `print`, `error`, `warning`, `ok`, `header` and the message passed to `die`
+In 2.x, `print`, `error`, `warning`, `ok`, `header` and the message passed to `die`
 join multiple arguments with a single space, regardless of the caller's `IFS`. Each argument is
 printed literally, including backslashes and percent signs. Actual newlines inside an argument are
 preserved. The logging functions also print piped input literally, one message per input line.
@@ -381,6 +381,61 @@ preserved. The logging functions also print piped input literally, one message p
 This changes previous behavior where backslash escapes were interpreted and argument separation
 could depend on `IFS`. To produce a newline intentionally, pass an actual newline, for example
 `print $'first\nsecond'`, or format the message with `printf` first.
+
+### Migrating from 1.x to 2.0.0
+
+1. Save your scripts and any local changes in Git before upgrading. Installing 2.0.0 replaces
+   the shared OBB library and can immediately affect scripts that source it. Review their calls
+   to the changed functions before installing the new library.
+
+   ```bash
+   (set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v2.0.0/install | OBB_VERSION=2.0.0 bash)
+   ```
+
+2. Review the following compatibility changes in your scripts and deployment automation.
+
+   | Area | What to check |
+   | ---- | ------------- |
+   | CLI and markers | Remove `--variant`. Each BEGIN marker must have exactly one `variant=header` or `variant=full`. Use `X.Y.Z` in CLI arguments and retain the `v` prefix in tags and URLs. |
+   | Downloads | Replace the updater's `OBB_REPO` setting with the full `OBB_RELEASE_BASE_URL`. Change checksum URLs, including Ansible's, to `.sha256sum`. Preserve the full checksum record with its final newline. |
+   | Logging and help | Arguments are joined with a space and backslash escapes are literal. Use `print $'first\nsecond'` for an intentional newline. `usage` returns 1 if neither help comments nor fallback text are available. |
+   | Templates | The new full-source template requires an explicit `OBB_PATH`. Both new full templates accept a name. Refresh template blocks with the updater in place of `scripts/generate-skill-templates`. |
+   | Target files | Pass regular text files without NUL bytes and resolve symbolic links to the intended files. Ensure a single writer per target. Replacements change the inode, so other hard links keep the old content. |
+   | Installation | A write failure may leave a partial installation. Resolve the cause and retry the same version. See the [security policy](SECURITY.md) for support of 2.x. |
+
+3. Refresh the embedded OBB blocks in each script with the installed updater.
+
+   ```bash
+   /usr/local/share/octivi-bash-boilerplate-update -u 2.0.0 ./script.sh
+   ```
+
+   Alternatively, after installing 2.0.0, use its local sources by omitting the version option.
+   The resulting blocks have `source=local version=local`.
+
+   ```bash
+   /usr/local/share/octivi-bash-boilerplate-update ./script.sh
+   ```
+
+   As a one-time migration path, the already installed 1.3.0 updater can refresh blocks from
+   2.0.0 because that release provides both checksum names. Use the same command with
+   `-u 2.0.0` before replacing the updater if needed. The 1.3.0 client writes
+   `version=v2.0.0`, while the 2.x client writes `version=2.0.0`. Install the 2.x updater
+   before downloading later releases. The 1.3.0 client requires `.sha256` files, and the 2.x
+   clients require `.sha256sum` files. Releases before 2.0.0 and after 2.0.0 provide only their
+   respective checksum format.
+
+4. Inspect the changes, check the Bash syntax and run your own tests.
+
+   ```bash
+   git diff -- ./script.sh
+   bash -n ./script.sh
+   ```
+
+   The updater replaces only the marked blocks. Review code outside the blocks separately,
+   including the logic copied from older templates and its use of the updated library.
+
+Security fixes are available exclusively for the 2.x series. Upgrade to the latest 2.x release
+after migrating.
 
 ## Projects that use Octivi Bash Boilerplate
 

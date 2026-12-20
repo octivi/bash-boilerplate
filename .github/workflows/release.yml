@@ -76,6 +76,8 @@ jobs:
           (set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/vX.Y.Z/install | OBB_VERSION=X.Y.Z bash)
           ```
 
+          For upgrades from 1.x, see the [migration guide](https://github.com/octivi/bash-boilerplate/blob/vX.Y.Z/README.md#migrating-from-1x-to-200).
+
           The installer verifies the SHA256 checksums of all three OBB files before installation.
           Checksums downloaded from the same source verify file integrity but do not authenticate the publisher.
           EOF
