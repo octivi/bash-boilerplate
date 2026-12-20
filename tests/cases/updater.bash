@@ -14,6 +14,7 @@ test_help_shows_variant_values() {
   assert_str_contains "${CAPTURED_STDERR}" "variant=header or variant=full"
   assert_str_contains "${CAPTURED_STDERR}" 'e.g. v1.3.0'
   assert_str_contains "${CAPTURED_STDERR}" 'text files without NUL bytes'
+  assert_str_contains "${CAPTURED_STDERR}" '-- -file'
   assert_str_contains "${CAPTURED_STDERR}" 'Edits made during an update can be lost.'
 
   run_and_capture bash -s -- --help < "${UPDATE_OBB}"
@@ -93,7 +94,8 @@ test_update_preserves_file_and_link() {
   inode=$(stat -c '%d:%i' -- "${file}")
   run_and_capture env TMPDIR="${tmp}/staging" "${UPDATE_OBB}" "${file}"
   assert_status 0
-  assert_str_contains "${CAPTURED_STDERR}" 'already up to date'
+  assert_str_contains "${CAPTURED_STDOUT}" 'already up to date'
+  assert_equal "${CAPTURED_STDERR}" ''
   actual=$(stat -c '%d:%i' -- "${file}")
   assert_equal "${actual}" "${inode}"
   cmp -s -- "${file}" "${tmp}/expected" || fail "Second update changed the file"
@@ -187,7 +189,7 @@ EOF
   assert_status 1
   assert_str_contains "${CAPTURED_STDERR}" "Cannot compare file: ${failed} (cmp status 2)"
   assert_str_not_contains "${CAPTURED_STDOUT}" "${failed}"
-  assert_str_contains "${CAPTURED_STDERR}" "SKIPPED ${identical} (already up to date)"
+  assert_str_contains "${CAPTURED_STDOUT}" "SKIPPED ${identical} (already up to date)"
   assert_str_contains "${CAPTURED_STDOUT}" "UPDATED ${changed}"
   assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=3 updated=1 skipped=1 failed=1'
   cmp -s "${failed}" "${tmp}/original" || fail "Comparison error changed target"
@@ -232,7 +234,8 @@ test_updates_multiple_blocks_with_mixed_variants() {
 
   run_and_capture "${UPDATE_OBB}" "${file}"
   assert_status 0
-  assert_str_contains "${CAPTURED_STDERR}" "SKIPPED ${file} (already up to date)"
+  assert_str_contains "${CAPTURED_STDOUT}" "SKIPPED ${file} (already up to date)"
+  assert_equal "${CAPTURED_STDERR}" ''
   actual=$(stat -c '%d:%i' -- "${file}")
   assert_equal "${actual}" "${inode}"
   cmp -- "${file}" "${tmp}/expected"
@@ -305,11 +308,20 @@ EOF
     assert_status 2
     assert_equal "${CAPTURED_STDOUT}" ''
     assert_str_contains "${CAPTURED_STDERR}" "${options[0]}"
+    assert_str_contains "${CAPTURED_STDERR}" "--help"
+    [[ ${CAPTURED_STDERR} != *$'\n'* ]] || fail "Argument diagnostic is too long"
     [[ ! -e ${CURL_LOG} ]] || fail "${scenario} started a download"
     staging_entries=$(ls -A -- "${TMPDIR}")
     assert_equal "${staging_entries}" ''
     assert_update_targets_unchanged "${tmp}"
   done
+  run_and_capture "${UPDATE_OBB}"
+  assert_status 2
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" '--help'
+  [[ ${CAPTURED_STDERR} != *$'\n'* ]] || fail "Argument diagnostic is too long"
+  [[ ! -e ${CURL_LOG} ]] || fail 'Missing target started a download'
+
 }
 
 test_missing_update_commands() {
@@ -390,6 +402,17 @@ EOF
   assert_status "0"
   assert_str_contains "${CAPTURED_STDERR}" "SKIPPED ${file} (no marked OBB block found)"
   assert_str_contains "${CAPTURED_STDOUT}" "SUMMARY total=1 updated=0 skipped=1 failed=0"
+  printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' > "${tmp}/current"
+  "${UPDATE_OBB}" "${tmp}/current" > /dev/null
+  printf '%s\n' '# <<< OBB:END' > "${tmp}/invalid"
+  run_and_capture "${UPDATE_OBB}" "${tmp}/current" "${file}" "${tmp}/invalid"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDOUT}" 'already up to date'
+  assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=3 updated=0 skipped=2 failed=1'
+  assert_str_not_contains "${CAPTURED_STDERR}" 'already up to date'
+  assert_str_contains "${CAPTURED_STDERR}" 'no marked OBB block found'
+  assert_str_contains "${CAPTURED_STDERR}" 'OBB END marker without matching BEGIN marker'
+
 }
 
 test_orphan_end_marker_fails() {

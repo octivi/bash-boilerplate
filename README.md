@@ -333,7 +333,8 @@ of ASCII letters, digits and hyphens. The updater adds the `v` prefix when omitt
 `--use` (including `-u`) requires a valid, nonempty value.
 Invalid values fail with exit status 2 before downloading or updating any files.
 
-If a target file has no OBB markers, it is skipped with a warning. Symbolic links are rejected.
+Up-to-date files are reported as `SKIPPED` on stdout. A file with no OBB markers is skipped
+with a warning on stderr. Symbolic links are rejected.
 Pass the actual target file to update it.
 
 The updater builds the replacement in one pass into a temporary file beside the target, then
