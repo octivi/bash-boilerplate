@@ -12,8 +12,9 @@
 
 Please do not open public issues for security vulnerabilities.
 
-Please use [GitHub Security Advisories](https://github.com/octivi/bash-boilerplate/security/advisories)
-as the preferred reporting channel for this repository (private disclosure).
+Please use
+[GitHub Security Advisories](https://github.com/octivi/bash-boilerplate/security/advisories) as the
+preferred reporting channel for this repository (private disclosure).
 
 If GitHub Security Advisories are not available, contact us using the details listed on
 [https://octivi.com/contact](https://octivi.com/contact) and request a private channel for
@@ -33,5 +34,5 @@ When reporting, please include as much context as possible:
 
 ## Security Updates
 
-Security fixes are released exclusively for the 2.x series.
-Users should upgrade to the latest 2.x release.
+Security fixes are released exclusively for the 2.x series. Users should upgrade to the latest 2.x
+release.

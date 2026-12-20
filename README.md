@@ -16,21 +16,21 @@ consistent structure and safe defaults. With ready-to-use helpers and auto-gener
 it helps you ship maintainable CLI utilities faster and with fewer surprises.
 
 This documentation describes the code in the current checkout. Downloads pinned to a release use
-that release's code. See [release compatibility](#release-compatibility) for differences in
-earlier versions.
+that release's code. See [release compatibility](#release-compatibility) for differences in earlier
+versions.
 
 ## Quick start
 
 Choose a ready-to-use template for Bash 4.4 or newer.
 
-| Template | Use when | Entry point |
-| -------- | -------- | ----------- |
-| [header-only-script](skills/octivi-bash-boilerplate/assets/templates/header-only-script) | Strict mode and script constants are enough | Explicit `main "$@"` |
-| [full-obb-script-source](skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source) | An external OBB library is available | Explicit `main "$@"` |
-| [full-obb-script-embedded](skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded) | The script must be self-contained | Full block calls `main "$@"` automatically |
+| Template                                                                                             | Use when                                    | Entry point                                |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------ |
+| [header-only-script](skills/octivi-bash-boilerplate/assets/templates/header-only-script)             | Strict mode and script constants are enough | Explicit `main "$@"`                       |
+| [full-obb-script-source](skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source)     | An external OBB library is available        | Explicit `main "$@"`                       |
+| [full-obb-script-embedded](skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded) | The script must be self-contained           | Full block calls `main "$@"` automatically |
 
-Run the commands for your chosen template from the repository root. Each template already
-contains the required OBB blocks.
+Run the commands for your chosen template from the repository root. Each template already contains
+the required OBB blocks.
 
 **Header only**
 
@@ -55,9 +55,8 @@ cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded ./ge
 bash ./generate-embedded.sh Alice
 ```
 
-Use `-h` for help. Edit the business logic outside the generated OBB marker blocks.
-The [requirements](#requirements) below describe the tools used by the library, updater and
-installer.
+Use `-h` for help. Edit the business logic outside the generated OBB marker blocks. The
+[requirements](#requirements) below describe the tools used by the library, updater and installer.
 
 ## Key features
 
@@ -70,24 +69,23 @@ installer.
 - Provides `usage` in the full library to display help from inline `#/` comments on stderr
 - Provides a header-only template that parses short options through
   [POSIX getopts](https://stackoverflow.com/questions/192249/how-do-i-parse-command-line-arguments-in-bash/14203146#14203146)
-  for predictable CLI behavior. The script decides which options to accept and when to call
-  `usage`.
+  for predictable CLI behavior. The script decides which options to accept and when to call `usage`.
 
 ## Requirements
 
-- **Header and full library:** Bash 4.4 or newer. The header uses `dirname` when
-  running a script file. The full library also uses `sed` when extracting help from a file.
+- **Header and full library:** Bash 4.4 or newer. The header uses `dirname` when running a script
+  file. The full library also uses `sed` when extracting help from a file.
 - Spinner animation requires a controlling terminal and support for opening a process substitution
-  pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
-  per spinner.
-- **Updater:** Bash 4.4 or newer, GNU coreutils (`dirname`, `cat`, `cp`, `mktemp`,
-  `mv`, `rm`), `awk` and `cmp` (from diffutils), plus `sed` for help from a script file.
-  In particular, it uses GNU `cp --attributes-only --preserve=mode,ownership,xattr` and `mv -T`.
+  pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash
+  subprocess per spinner.
+- **Updater:** Bash 4.4 or newer, GNU coreutils (`dirname`, `cat`, `cp`, `mktemp`, `mv`, `rm`),
+  `awk` and `cmp` (from diffutils), plus `sed` for help from a script file. In particular, it uses
+  GNU `cp --attributes-only --preserve=mode,ownership,xattr` and `mv -T`.
 - **Installer:** Bash 4.4 or newer, `cmp` (from diffutils) and GNU coreutils (`dirname`, `install`,
-  `mktemp`, `rm`, `sha256sum`), including `install -T`. Installation
-  also requires permission to write to `/usr/local/share`, using `sudo` when run as a non-root user.
-- **Downloading releases:** `curl` with support for the download URL scheme (HTTPS for GitHub)
-  and `sha256sum` for checksum verification. The updater only needs these when using `-u/--use`.
+  `mktemp`, `rm`, `sha256sum`), including `install -T`. Installation also requires permission to
+  write to `/usr/local/share`, using `sudo` when run as a non-root user.
+- **Downloading releases:** `curl` with support for the download URL scheme (HTTPS for GitHub) and
+  `sha256sum` for checksum verification. The updater only needs these when using `-u/--use`.
 
 ## Install
 
@@ -124,9 +122,9 @@ release_version=X.Y.Z
 
 The installer verifies the SHA256 checksums of all three OBB files before installing them in
 `/usr/local/share` (using `sudo` if needed). Checksums downloaded from the same source verify file
-integrity but do not authenticate the publisher. Both download tools compare the complete
-checksum record generated by `sha256sum`, including the expected artifact name and final newline.
-To verify a downloaded library manually, run the following command next to both release files.
+integrity but do not authenticate the publisher. Both download tools compare the complete checksum
+record generated by `sha256sum`, including the expected artifact name and final newline. To verify a
+downloaded library manually, run the following command next to both release files.
 
 ```bash
 sha256sum -c octivi-bash-boilerplate.sha256sum
@@ -138,10 +136,10 @@ destination paths that are symbolic links or non-regular files. It then installs
 individually using `install -T`, with mode 0644 for the library and header and 0755 for the updater.
 On success it displays the installed version and the full path to the updater.
 
-A write failure or interruption may leave a partially installed set, and the previous copy of
-the file being written may be lost. On a write failure the installer reports the affected path
-and a retry command with the resolved `OBB_VERSION`. Retry after correcting the cause to install
-the complete release. Run one installer at a time.
+A write failure or interruption may leave a partially installed set, and the previous copy of the
+file being written may be lost. On a write failure the installer reports the affected path and a
+retry command with the resolved `OBB_VERSION`. Retry after correcting the cause to install the
+complete release. Run one installer at a time.
 
 ### Ansible
 
@@ -154,8 +152,8 @@ Install all OBB files with checksum verification:
   ansible.builtin.get_url:
     # or use releases/latest/download/... URLs if you always want the latest release
     url:
-      "https://github.com/octivi/bash-boilerplate/releases/download/v{{ release_version }}/{{ item.name
-      }}"
+      "https://github.com/octivi/bash-boilerplate/releases/download/v{{ release_version }}/{{
+      item.name }}"
     dest: "/usr/local/share/{{ item.name }}"
     owner: "root"
     group: "root"
@@ -180,13 +178,13 @@ inject/update the content for you.
 
 ### Header variant (minimal)
 
-The OBB header is the minimal variant containing strict mode and base constants. Place its block
-at the beginning of the script and call `main "$@"` explicitly.
+The OBB header is the minimal variant containing strict mode and base constants. Place its block at
+the beginning of the script and call `main "$@"` explicitly.
 
 When Bash reads the script from standard input (`cat script | bash`) or runs it with `bash -c`,
-`__my_name`, `__my_dir`, and `__my_path` are empty. When Bash reads a script file, these
-constants describe the file even if the script receives piped data. Check `[[ -n ${__my_dir} ]]`
-before constructing paths relative to the script directory.
+`__my_name`, `__my_dir`, and `__my_path` are empty. When Bash reads a script file, these constants
+describe the file even if the script receives piped data. Check `[[ -n ${__my_dir} ]]` before
+constructing paths relative to the script directory.
 
 ```bash
 #!/usr/bin/env bash
@@ -212,8 +210,8 @@ Then update the marked block:
 Use this when you want OBB helper functions like `print`, `error`, `die`, `require_command`, etc.
 
 Place the header first and the full OBB block at the end of the script. The full block calls
-`main "$@"` automatically for a script file, standard input, or `bash -c`. Loading the block
-with `source` or `.` skips that call.
+`main "$@"` automatically for a script file, standard input, or `bash -c`. Loading the block with
+`source` or `.` skips that call.
 
 ```bash
 #!/usr/bin/env bash
@@ -248,11 +246,11 @@ Then update the marked block:
 /usr/local/share/octivi-bash-boilerplate-update ./your-script
 ```
 
-Run `cat ./your-script | bash -s -- --help` to try the example through a pipe.
-`usage` reads the script's `#/` comments when a file is available and displays backslashes
-literally. With no help comments or no script file it prints the optional fallback text to stderr.
-If no fallback was supplied, it reports that help is unavailable and returns 1. Read errors
-retain the reader's exit status.
+Run `cat ./your-script | bash -s -- --help` to try the example through a pipe. `usage` reads the
+script's `#/` comments when a file is available and displays backslashes literally. With no help
+comments or no script file it prints the optional fallback text to stderr. If no fallback was
+supplied, it reports that help is unavailable and returns 1. Read errors retain the reader's exit
+status.
 
 To pin the inserted block to a specific release:
 
@@ -263,9 +261,9 @@ release_version=X.Y.Z
 
 ### Full variant with an external library
 
-Use the `full-obb-script-source` template when you can rely on a separately installed OBB
-library. Copy it to your project, then point `OBB_PATH` to the library file. For an installation
-under `/usr/local/share`, run:
+Use the `full-obb-script-source` template when you can rely on a separately installed OBB library.
+Copy it to your project, then point `OBB_PATH` to the library file. For an installation under
+`/usr/local/share`, run:
 
 ```bash
 OBB_PATH=/usr/local/share/octivi-bash-boilerplate bash ./your-script Alice
@@ -308,11 +306,11 @@ set.
 
 ## Update inlined OBB blocks
 
-Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted (not sourced).
-The updater supports text files without NUL bytes.
-By default the updater reads `octivi-bash-boilerplate` and `octivi-bash-boilerplate-header` from
-the directory containing the updater itself. Invoke it by its full path when that directory is
-outside `PATH`, as in the following examples.
+Use `octivi-bash-boilerplate-update` to update scripts where OBB was copy-pasted (not sourced). The
+updater supports text files without NUL bytes. By default the updater reads
+`octivi-bash-boilerplate` and `octivi-bash-boilerplate-header` from the directory containing the
+updater itself. Invoke it by its full path when that directory is outside `PATH`, as in the
+following examples.
 
 ```bash
 /usr/local/share/octivi-bash-boilerplate-update ./script-a ./script-b
@@ -321,40 +319,38 @@ release_version=X.Y.Z
 /usr/local/share/octivi-bash-boilerplate-update ./script-with-both-blocks
 ```
 
-Each BEGIN marker must contain exactly one `variant=full` or `variant=header` attribute.
-Use `--` before target names beginning with a dash.
+Each BEGIN marker must contain exactly one `variant=full` or `variant=header` attribute. Use `--`
+before target names beginning with a dash.
 
-When `-u/--use` is set, the script downloads release assets and verifies their `.sha256sum` checksums
-before updating any target files. This option is required when the updater itself runs from
-standard input or via `bash -c` because it has no directory to search for local OBB files.
+When `-u/--use` is set, the script downloads release assets and verifies their `.sha256sum`
+checksums before updating any target files. This option is required when the updater itself runs
+from standard input or via `bash -c` because it has no directory to search for local OBB files.
 
 For both local and downloaded sources, the updater prepares the two blocks before changing any
-target. It checks readability, nonempty contents and paired STRIP sections in the header.
-The local source author is responsible for its contents. CI checks Bash syntax and library behavior.
-Checksums detect corrupted downloads but cannot protect against simultaneous replacement of an asset
-and its checksum.
+target. It checks readability, nonempty contents and paired STRIP sections in the header. The local
+source author is responsible for its contents. CI checks Bash syntax and library behavior. Checksums
+detect corrupted downloads but cannot protect against simultaneous replacement of an asset and its
+checksum.
 
-The installer and updater take three dot-separated decimal numbers, for example `2.0.0`.
-Use `OBB_RELEASE_BASE_URL` to override the updater's default release download URL.
-Release tags and download URLs use the `v` prefix. Versions in CLI arguments, environment
-variables and markers use `X.Y.Z`.
-Invalid values fail with exit status 2 before downloading or updating any files.
+The installer and updater take three dot-separated decimal numbers, for example `2.0.0`. Use
+`OBB_RELEASE_BASE_URL` to override the updater's default release download URL. Release tags and
+download URLs use the `v` prefix. Versions in CLI arguments, environment variables and markers use
+`X.Y.Z`. Invalid values fail with exit status 2 before downloading or updating any files.
 
-Up-to-date files are reported as `SKIPPED` on stdout. A file with no OBB markers is skipped
-with a warning on stderr. Symbolic links are rejected.
-Pass the actual target file to update it.
+Up-to-date files are reported as `SKIPPED` on stdout. A file with no OBB markers is skipped with a
+warning on stderr. Symbolic links are rejected. Pass the actual target file to update it.
 
 The updater builds the replacement in one pass into a temporary file beside the target, then
-compares it with the original. Unchanged files retain their inode. For changed files, it copies
-the file mode (including ACLs), owner, group and extended attributes using GNU `cp` and aborts
-on a copy failure. It replaces the target atomically, giving it new timestamps and a new inode.
-Other hard links still refer to the original inode. Content outside marked blocks is preserved
-byte for byte, including a missing final newline. The destination directory must permit creating
-and renaming files.
+compares it with the original. Unchanged files retain their inode. For changed files, it copies the
+file mode (including ACLs), owner, group and extended attributes using GNU `cp` and aborts on a copy
+failure. It replaces the target atomically, giving it new timestamps and a new inode. Other hard
+links still refer to the original inode. Content outside marked blocks is preserved byte for byte,
+including a missing final newline. The destination directory must permit creating and renaming
+files.
 
-The updater assumes a single writer per target. Edits made during an update can be lost when
-the replacement is renamed. When coordinating concurrent writers, use a shared external lock
-(for example, with `flock` on a separate lock file) held by every participant throughout its
+The updater assumes a single writer per target. Edits made during an update can be lost when the
+replacement is renamed. When coordinating concurrent writers, use a shared external lock (for
+example, with `flock` on a separate lock file) held by every participant throughout its
 read-and-write operation.
 
 The updater writes explicit markers around embedded blocks:
@@ -368,15 +364,15 @@ The updater writes explicit markers around embedded blocks:
 ## Release compatibility
 
 Support for executing scripts from stdin and `bash -c`, fallback text in `usage`, literal logging
-and the `stop_spin` helper are available starting with v2.0.0. Releases v1.1.0
-through v1.3.0 require a script file when using the header, and their full library extracts help
-from that file. Use `bash ./your-script -h` with those releases. Their spinner is stopped by
-killing and waiting for its process.
+and the `stop_spin` helper are available starting with v2.0.0. Releases v1.1.0 through v1.3.0
+require a script file when using the header, and their full library extracts help from that file.
+Use `bash ./your-script -h` with those releases. Their spinner is stopped by killing and waiting for
+its process.
 
-In 2.x, `print`, `error`, `warning`, `ok`, `header` and the message passed to `die`
-join multiple arguments with a single space, regardless of the caller's `IFS`. Each argument is
-printed literally, including backslashes and percent signs. Actual newlines inside an argument are
-preserved. The logging functions also print piped input literally, one message per input line.
+In 2.x, `print`, `error`, `warning`, `ok`, `header` and the message passed to `die` join multiple
+arguments with a single space, regardless of the caller's `IFS`. Each argument is printed literally,
+including backslashes and percent signs. Actual newlines inside an argument are preserved. The
+logging functions also print piped input literally, one message per input line.
 
 This changes previous behavior where backslash escapes were interpreted and argument separation
 could depend on `IFS`. To produce a newline intentionally, pass an actual newline, for example
@@ -384,9 +380,9 @@ could depend on `IFS`. To produce a newline intentionally, pass an actual newlin
 
 ### Migrating from 1.x to 2.0.0
 
-1. Save your scripts and any local changes in Git before upgrading. Installing 2.0.0 replaces
-   the shared OBB library and can immediately affect scripts that source it. Review their calls
-   to the changed functions before installing the new library.
+1. Save your scripts and any local changes in Git before upgrading. Installing 2.0.0 replaces the
+   shared OBB library and can immediately affect scripts that source it. Review their calls to the
+   changed functions before installing the new library.
 
    ```bash
    (set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v2.0.0/install | OBB_VERSION=2.0.0 bash)
@@ -394,14 +390,14 @@ could depend on `IFS`. To produce a newline intentionally, pass an actual newlin
 
 2. Review the following compatibility changes in your scripts and deployment automation.
 
-   | Area | What to check |
-   | ---- | ------------- |
-   | CLI and markers | Remove `--variant`. Each BEGIN marker must have exactly one `variant=header` or `variant=full`. Use `X.Y.Z` in CLI arguments and retain the `v` prefix in tags and URLs. |
-   | Downloads | Replace the updater's `OBB_REPO` setting with the full `OBB_RELEASE_BASE_URL`. Change checksum URLs, including Ansible's, to `.sha256sum`. Preserve the full checksum record with its final newline. |
+   | Area             | What to check                                                                                                                                                                                             |
+   | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | CLI and markers  | Remove `--variant`. Each BEGIN marker must have exactly one `variant=header` or `variant=full`. Use `X.Y.Z` in CLI arguments and retain the `v` prefix in tags and URLs.                                  |
+   | Downloads        | Replace the updater's `OBB_REPO` setting with the full `OBB_RELEASE_BASE_URL`. Change checksum URLs, including Ansible's, to `.sha256sum`. Preserve the full checksum record with its final newline.      |
    | Logging and help | Arguments are joined with a space and backslash escapes are literal. Use `print $'first\nsecond'` for an intentional newline. `usage` returns 1 if neither help comments nor fallback text are available. |
-   | Templates | The new full-source template requires an explicit `OBB_PATH`. Both new full templates accept a name. Refresh template blocks with the updater in place of `scripts/generate-skill-templates`. |
-   | Target files | Pass regular text files without NUL bytes and resolve symbolic links to the intended files. Ensure a single writer per target. Replacements change the inode, so other hard links keep the old content. |
-   | Installation | A write failure may leave a partial installation. Resolve the cause and retry the same version. See the [security policy](SECURITY.md) for support of 2.x. |
+   | Templates        | The new full-source template requires an explicit `OBB_PATH`. Both new full templates accept a name. Refresh template blocks with the updater in place of `scripts/generate-skill-templates`.             |
+   | Target files     | Pass regular text files without NUL bytes and resolve symbolic links to the intended files. Ensure a single writer per target. Replacements change the inode, so other hard links keep the old content.   |
+   | Installation     | A write failure may leave a partial installation. Resolve the cause and retry the same version. See the [security policy](SECURITY.md) for support of 2.x.                                                |
 
 3. Refresh the embedded OBB blocks in each script with the installed updater.
 
@@ -409,20 +405,19 @@ could depend on `IFS`. To produce a newline intentionally, pass an actual newlin
    /usr/local/share/octivi-bash-boilerplate-update -u 2.0.0 ./script.sh
    ```
 
-   Alternatively, after installing 2.0.0, use its local sources by omitting the version option.
-   The resulting blocks have `source=local version=local`.
+   Alternatively, after installing 2.0.0, use its local sources by omitting the version option. The
+   resulting blocks have `source=local version=local`.
 
    ```bash
    /usr/local/share/octivi-bash-boilerplate-update ./script.sh
    ```
 
-   As a one-time migration path, the already installed 1.3.0 updater can refresh blocks from
-   2.0.0 because that release provides both checksum names. Use the same command with
-   `-u 2.0.0` before replacing the updater if needed. The 1.3.0 client writes
-   `version=v2.0.0`, while the 2.x client writes `version=2.0.0`. Install the 2.x updater
-   before downloading later releases. The 1.3.0 client requires `.sha256` files, and the 2.x
-   clients require `.sha256sum` files. Releases before 2.0.0 and after 2.0.0 provide only their
-   respective checksum format.
+   As a one-time migration path, the already installed 1.3.0 updater can refresh blocks from 2.0.0
+   because that release provides both checksum names. Use the same command with `-u 2.0.0` before
+   replacing the updater if needed. The 1.3.0 client writes `version=v2.0.0`, while the 2.x client
+   writes `version=2.0.0`. Install the 2.x updater before downloading later releases. The 1.3.0
+   client requires `.sha256` files, and the 2.x clients require `.sha256sum` files. Releases before
+   2.0.0 and after 2.0.0 provide only their respective checksum format.
 
 4. Inspect the changes, check the Bash syntax and run your own tests.
 
@@ -431,11 +426,11 @@ could depend on `IFS`. To produce a newline intentionally, pass an actual newlin
    bash -n ./script.sh
    ```
 
-   The updater replaces only the marked blocks. Review code outside the blocks separately,
-   including the logic copied from older templates and its use of the updated library.
+   The updater replaces only the marked blocks. Review code outside the blocks separately, including
+   the logic copied from older templates and its use of the updated library.
 
-Security fixes are available exclusively for the 2.x series. Upgrade to the latest 2.x release
-after migrating.
+Security fixes are available exclusively for the 2.x series. Upgrade to the latest 2.x release after
+migrating.
 
 ## Projects that use Octivi Bash Boilerplate
 
@@ -452,11 +447,11 @@ docker run --rm -v "$PWD":/work:ro -w /work bash:4.4 \
   bash -ec 'source ./octivi-bash-boilerplate; print "Hello from Bash $BASH_VERSION"'
 ```
 
-To exercise the full test suite, use a local Bash 4.4 installation or an isolated environment
-with Bash 4.4 and GNU coreutils, Git, curl, awk, sed, grep, diffutils, tar, findutils, and
-`script` and `setsid` from util-linux. Put the directory containing the Bash 4.4 executable
-first in `PATH` so that child scripts using `#!/usr/bin/env bash` also run with Bash 4.4.
-For example, with Bash 4.4 installed in `/opt/bash-4.4/bin`, run from the project root:
+To exercise the full test suite, use a local Bash 4.4 installation or an isolated environment with
+Bash 4.4 and GNU coreutils, Git, curl, awk, sed, grep, diffutils, tar, findutils, and `script` and
+`setsid` from util-linux. Put the directory containing the Bash 4.4 executable first in `PATH` so
+that child scripts using `#!/usr/bin/env bash` also run with Bash 4.4. For example, with Bash 4.4
+installed in `/opt/bash-4.4/bin`, run from the project root:
 
 ```bash
 (
@@ -470,11 +465,11 @@ For example, with Bash 4.4 installed in `/opt/bash-4.4/bin`, run from the projec
 )
 ```
 
-Repeat the three test commands with your normal Bash executable first in `PATH` and record
-its version with `bash --version`.
+Repeat the three test commands with your normal Bash executable first in `PATH` and record its
+version with `bash --version`.
 
-Bash 3.2 is below the supported minimum. The following command tests that the full library
-rejects it with a nonzero exit status:
+Bash 3.2 is below the supported minimum. The following command tests that the full library rejects
+it with a nonzero exit status:
 
 ```bash
 docker run --rm -v "$PWD":/work:ro -w /work bash:3.2 \
@@ -518,18 +513,17 @@ updated templates in the same commit.
 ./tests/validate-skills
 ```
 
-Local refresh restores version `local` and replaces each changed template atomically.
-If a refresh fails, inspect the results and rerun the command.
-The [Tests workflow](.github/workflows/tests.yml) checks template freshness and consistent versions
-on branch pushes and pull requests. On release tags, the embedded-block check also requires the
-exact release version.
-The embedded-block check verifies required headers and full blocks in repository scripts and
-templates against the root sources. It discovers new Bash scripts using the OBB convention of a
-header in the opening comment preamble and a full block at the end of the script, optionally
-followed by the template's `is_sourced` guard. Repository scripts use the `local` version, and
-all four template markers must share a version. The checker reads repository files without
-executing them and ignores documentation and data under `tests/fixtures/`. Test cases live in
-`tests/cases/`, so `tests/run` can be updated like any other script containing an OBB header.
+Local refresh restores version `local` and replaces each changed template atomically. If a refresh
+fails, inspect the results and rerun the command. The [Tests workflow](.github/workflows/tests.yml)
+checks template freshness and consistent versions on branch pushes and pull requests. On release
+tags, the embedded-block check also requires the exact release version. The embedded-block check
+verifies required headers and full blocks in repository scripts and templates against the root
+sources. It discovers new Bash scripts using the OBB convention of a header in the opening comment
+preamble and a full block at the end of the script, optionally followed by the template's
+`is_sourced` guard. Repository scripts use the `local` version, and all four template markers must
+share a version. The checker reads repository files without executing them and ignores documentation
+and data under `tests/fixtures/`. Test cases live in `tests/cases/`, so `tests/run` can be updated
+like any other script containing an OBB header.
 
 Run the remaining repository checks from its root.
 
@@ -544,9 +538,9 @@ Both linters default to the current directory and accept explicit paths, such as
 
 ## Dependency updates
 
-Development tools (Prettier, ShellCheck and yamllint) are pinned in `mise.toml`.
-The [mise-upgrade workflow](.github/workflows/mise-upgrade.yml) checks for updates weekly
-and opens a pull request with updated pins. Dependabot checks GitHub Actions weekly.
+Development tools (Prettier, ShellCheck and yamllint) are pinned in `mise.toml`. The
+[mise-upgrade workflow](.github/workflows/mise-upgrade.yml) checks for updates weekly and opens a
+pull request with updated pins. Dependabot checks GitHub Actions weekly.
 
 ## Releasing
 
@@ -572,13 +566,13 @@ publish.
 The script first checks that the changelog starts with a unique, dated release entry matching the
 requested tag, containing release notes and defining exactly one visible, correct release link. Use
 `./scripts/release --check-changelog v1.4.0` to validate the entry independently. The script updates
-the release versions in the README examples, stamps the version in the skill templates' OBB
-markers, formats README and changelog using `scripts/prettify`, and records those updates in a single release
+the release versions in the README examples, stamps the version in the skill templates' OBB markers,
+formats README and changelog using `scripts/prettify`, and records those updates in a single release
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
-the tag to `origin` atomically. If formatting, committing, tagging or pushing fails, resolve the error and
-rerun the same command. The script accepts pending generated updates for that tag and reuses an
-existing release commit or annotated tag when possible. Retry with an existing tag from a clean
-working tree with matching release commit subject, README examples and template versions. When
+the tag to `origin` atomically. If formatting, committing, tagging or pushing fails, resolve the
+error and rerun the same command. The script accepts pending generated updates for that tag and
+reuses an existing release commit or annotated tag when possible. Retry with an existing tag from a
+clean working tree with matching release commit subject, README examples and template versions. When
 retrying after a failed commit, template changes must consist only of version stamps applied to
 current templates from `HEAD`. Other changes to the README or templates must be committed or set
 aside first.
@@ -590,16 +584,16 @@ pushed manually. These checks must succeed before it generates the release notes
 release. The push to `main` can trigger its own checks in parallel.
 
 Verify that the [GitHub release](https://github.com/octivi/bash-boilerplate/releases) includes the
-changelog notes, installation instructions, the `install` installer, and these three files,
-each with a corresponding `.sha256sum` checksum file.
+changelog notes, installation instructions, the `install` installer, and these three files, each
+with a corresponding `.sha256sum` checksum file.
 
 - `octivi-bash-boilerplate`
 - `octivi-bash-boilerplate-header`
 - `octivi-bash-boilerplate-update`
 
-For v2.0.0 only, the release also includes byte-identical copies of the three checksum files
-with the legacy `.sha256` suffix, for migration from 1.3.0. Later releases publish only
-`.sha256sum` checksums.
+For v2.0.0 only, the release also includes byte-identical copies of the three checksum files with
+the legacy `.sha256` suffix, for migration from 1.3.0. Later releases publish only `.sha256sum`
+checksums.
 
 ## License
 

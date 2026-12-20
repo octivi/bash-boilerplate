@@ -4,7 +4,8 @@ Mark every item before finalizing a script.
 
 ## Wrapper Exception
 
-For plain wrappers described in `SKILL.md`, marker-specific gates (`Q-03`, `Q-04`, `Q-17`) do not apply.
+For plain wrappers described in `SKILL.md`, marker-specific gates (`Q-03`, `Q-04`, `Q-17`) do not
+apply.
 
 ## Pass/Fail Gates
 
