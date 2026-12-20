@@ -40,7 +40,7 @@ readonly obb_lib_path
 
 # shellcheck source=/dev/null
 # shellcheck disable=SC1091
-source "${obb_lib_path}"
+source -- "${obb_lib_path}"
 
 main() {
   (( $# <= 1 )) || die 2 "Expected at most one name"

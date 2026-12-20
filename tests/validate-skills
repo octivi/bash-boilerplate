@@ -231,6 +231,8 @@ test_full_source_library_lookup() {
   cp "${ROOT_OBB}" "${tmp}/octivi-bash-boilerplate"
   cp "${ROOT_OBB}" "${tmp}/library with spaces"
   cp "${ROOT_OBB}" "${tmp}/lib"
+  mkdir -- "${tmp}/-dir"
+  cp "${ROOT_OBB}" "${tmp}/-dir/obb"
   printf 'printf "WRONG library\n"\n' > "${tmp}/bin/lib"
 
   run_and_capture env OBB_PATH="${tmp}/library with spaces" bash "${script}" -h
@@ -243,6 +245,10 @@ test_full_source_library_lookup() {
   assert_status 0
   assert_equal "${CAPTURED_STDOUT}" ''
   assert_str_contains "${CAPTURED_STDERR}" 'Usage:'
+  run_and_capture env OBB_PATH=-dir/obb bash "${script}" Alice
+  assert_status 0
+  assert_equal "${CAPTURED_STDOUT#* }" 'OK: Hello Alice!'
+  assert_equal "${CAPTURED_STDERR}" ''
   for path in '' "${tmp}" "${tmp}/missing"; do
     run_and_capture env OBB_PATH="${path}" bash "${script}" -h
     assert_status 2
