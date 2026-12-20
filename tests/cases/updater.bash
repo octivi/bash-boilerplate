@@ -157,6 +157,41 @@ EOF
   done
 }
 
+test_update_read_failure() {
+  local tmp="${TEST_DIR}" real_cat
+  mkdir -- "${tmp}/bin" "${tmp}/targets" "${tmp}/staging"
+  printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' TAIL > "${tmp}/original"
+  cp -- "${tmp}/original" "${tmp}/targets/failed"
+  cp -- "${tmp}/original" "${tmp}/targets/next"
+
+  # Simulate a read error after a complete block but before the final line.
+  cat <<'EOF' > "${tmp}/bin/cat"
+#!/usr/bin/env bash
+if [[ ${*: -1} == "${FAIL_TARGET}" ]]; then
+  printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END'
+  exit 74
+fi
+exec "${REAL_CAT}" "$@"
+EOF
+  chmod +x "${tmp}/bin/cat"
+  real_cat=$(command -v cat)
+  run_and_capture env PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" \
+    FAIL_TARGET="${tmp}/targets/failed" REAL_CAT="${real_cat}" \
+    "${UPDATE_OBB}" "${tmp}/targets/failed" "${tmp}/targets/next"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" "Cannot read file: ${tmp}/targets/failed"
+  assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=2 updated=1 skipped=0 failed=1'
+  cmp -- "${tmp}/original" "${tmp}/targets/failed"
+  assert_file_contains "${tmp}/targets/next" '# >>> OBB:BEGIN variant=header source=local version=local'
+  assert_file_contains "${tmp}/targets/next" TAIL
+  assert_file_not_contains "${tmp}/targets/next" OLD
+  local entries
+  entries=$(ls -A "${tmp}/staging")
+  assert_equal "${entries}" ''
+  entries=$(ls -A "${tmp}/targets")
+  assert_equal "${entries}" $'failed\nnext'
+}
+
 test_update_comparison_error() {
   local tmp="${TEST_DIR}" real_cmp='' actual='' inode=''
   mkdir "${tmp}/bin" "${tmp}/targets" "${tmp}/staging"
@@ -294,7 +329,7 @@ EOF
       empty) options=(--use '') ;;
       next-option) options=(--use --help) ;;
       invalid-version) options=(--use v1.3.0/../v1.2.0) ;;
-      unknown-option) options=(--variant) ;;
+      unknown-option) options=(--bad) ;;
       prefixed) options=(--use v1.3.0) ;;
       short-version) options=(--use 1.3) ;;
       official-suffix) options=(--use 1.3.0-rc.1) ;;
@@ -624,6 +659,7 @@ run_updater_tests() {
   run_test test_updates_single_header_block
   run_test test_update_preserves_file_and_link
   run_test test_update_write_failure_and_signal
+  run_test test_update_read_failure
   run_test test_update_comparison_error
   run_test test_updates_multiple_blocks_with_mixed_variants
   run_test test_invalid_marker_variants

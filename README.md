@@ -68,7 +68,7 @@ installer.
   variables and supports ANSI colors out of the box
 - Exposes logging helpers for uniform, readable output
 - Provides `usage` in the full library to display help from inline `#/` comments on stderr
-- Provides templates that parse short options through
+- Provides a header-only template that parses short options through
   [POSIX getopts](https://stackoverflow.com/questions/192249/how-do-i-parse-command-line-arguments-in-bash/14203146#14203146)
   for predictable CLI behavior. The script decides which options to accept and when to call
   `usage`.
@@ -497,7 +497,8 @@ publish.
 The script first checks that the changelog starts with a unique, dated release entry matching the
 requested tag, containing release notes and defining exactly one visible, correct release link. Use
 `./scripts/release --check-changelog v1.4.0` to validate the entry independently. The script updates
-the release tags in the README examples, stamps the release version in the skill templates’ OBB markers and records those updates together with any pending changelog changes in a single release
+the release versions in the README examples, stamps the version in the skill templates' OBB
+markers and records those updates together with any pending changelog changes in a single release
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
 the tag to `origin` atomically. If committing, tagging or pushing fails, resolve the Git error and
 rerun the same command. The script accepts pending generated updates for that tag and reuses an
