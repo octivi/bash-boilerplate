@@ -67,13 +67,13 @@ jobs:
           ## Install
 
           ```bash
-          curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash
+          (set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash)
           ```
 
           Install this specific release:
 
           ```bash
-          curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/vX.Y.Z/install | OBB_VERSION=X.Y.Z bash
+          (set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/vX.Y.Z/install | OBB_VERSION=X.Y.Z bash)
           ```
 
           The installer verifies the SHA256 checksums of all three OBB files before installation.

@@ -106,20 +106,20 @@ npx skills add octivi/bash-boilerplate
 View the installer help before downloading the library, header or updater.
 
 ```bash
-curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash -s -- --help
+(set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash -s -- --help)
 ```
 
 Install the latest release:
 
 ```bash
-curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash
+(set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash)
 ```
 
 To install a specific release, use its installer and set `OBB_VERSION`:
 
 ```bash
 release_version=X.Y.Z
-curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v${release_version}/install | OBB_VERSION="${release_version}" bash
+(set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v${release_version}/install | OBB_VERSION="${release_version}" bash)
 ```
 
 The installer verifies the SHA256 checksums of all three OBB files before installing them in

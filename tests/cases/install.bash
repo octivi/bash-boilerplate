@@ -32,6 +32,9 @@ prepare_installer_fixture() {
   [[ ! -L "${tmp}/dest" && ${INSTALL_DEST} == "${physical_tmp}/dest" && ${INSTALL_DEST} != /usr/local/share ]] \
     || fail 'Unsafe installation test destination'
 
+  cp -- "${tmp}/install" "${release_dir}/install"
+  cp -- "${tmp}/install" "${older_release_dir}/install"
+
   # Simulate the latest-release redirect and resolve downloads to local files.
   cat <<'MOCK' > "${tmp}/bin/curl"
 #!/usr/bin/env bash
@@ -44,6 +47,14 @@ else
   args=()
   for arg in "$@"; do
     case "${arg}" in
+      https://github.com/octivi/bash-boilerplate/releases/latest/download/install)
+        [[ ${FAIL_FETCH_INSTALL:-} != 1 ]] || exit 22
+        args+=("file://${RELEASE_ROOT}/v2.0.1/install")
+        ;;
+      https://github.com/octivi/bash-boilerplate/releases/download/v*/install)
+        [[ ${FAIL_FETCH_INSTALL:-} != 1 ]] || exit 22
+        args+=("file://${RELEASE_ROOT}/${arg#*/releases/download/}")
+        ;;
       https://github.com/octivi/bash-boilerplate/releases/download/*)
         args+=("file://${RELEASE_ROOT}/${arg#*/releases/download/}")
         ;;
@@ -82,7 +93,7 @@ MOCK
   export RELEASE_ROOT="${tmp}/release" INSTALL_LOG="${tmp}/install.log" LATEST_LOG="${tmp}/latest.log"
   export CURL_LOG="${tmp}/curl.log" SUDO_LOG="${tmp}/sudo.log"
   export TMPDIR="${tmp}/staging" PATH="${tmp}/bin:${PATH}"
-  unset OBB_VERSION FAIL_INSTALL
+  unset OBB_VERSION FAIL_INSTALL FAIL_FETCH_INSTALL
 }
 
 assert_installed_release() {
@@ -188,7 +199,19 @@ test_installer_from_local_file_url() {
   local tmp="${TEST_DIR}"
   prepare_installer_fixture
 
-  run_and_capture bash -o pipefail -c '"${REAL_CURL}" -fsSL "$1" | bash' _ "file://${tmp}/install"
+  # Start in an ordinary shell and ensure the subshell leaves its options alone.
+  local command='(set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/latest/download/install | bash)'
+  # shellcheck disable=SC2016
+  local caller='set +o pipefail; '"${command}"'; status=$?; [[ ! -o pipefail ]] || exit 99; exit "${status}"'
+  run_and_capture env FAIL_FETCH_INSTALL=1 bash -c "${caller}"
+  assert_status 22
+  [[ ! -s ${INSTALL_LOG} ]] || fail 'Failed installer download wrote files'
+  run_and_capture env FAIL_INSTALL=second bash -c "${caller}"
+  assert_status 73
+  assert_str_contains "${CAPTURED_STDERR}" 'Installation may be incomplete.'
+
+  : > "${LATEST_LOG}"
+  run_and_capture bash -c "${caller}"
   assert_status 0
   assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 2.0.1 installed.'
   assert_str_not_contains "${CAPTURED_STDOUT}" ': OK'
@@ -254,7 +277,8 @@ test_installer_retries_failed_write() {
   assert_status 73
   assert_str_not_contains "${CAPTURED_STDOUT}" ' installed.'
   assert_str_contains "${CAPTURED_STDERR}" "Cannot install ${INSTALL_DEST}/octivi-bash-boilerplate-header"
-  assert_str_contains "${CAPTURED_STDERR}" 'curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v2.0.1/install | OBB_VERSION=2.0.1 bash'
+  local retry='(set -o pipefail; curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v2.0.1/install | OBB_VERSION=2.0.1 bash)'
+  assert_str_contains "${CAPTURED_STDERR}" "${retry}"
   assert_equal "$(<"${INSTALL_LOG}")" "${INSTALL_DEST}/octivi-bash-boilerplate"$'\n'"${INSTALL_DEST}/octivi-bash-boilerplate-header"
   cmp -s "${RELEASE_ROOT}/v2.0.1/octivi-bash-boilerplate" "${INSTALL_DEST}/octivi-bash-boilerplate" || fail 'First write was not completed'
   for asset in octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do
@@ -263,7 +287,7 @@ test_installer_retries_failed_write() {
   entries="$(ls -A "${TMPDIR}")"
   assert_equal "${entries}" ''
 
-  run_and_capture env OBB_VERSION=2.0.1 bash "${tmp}/install"
+  run_and_capture bash -c "set +o pipefail; ${retry}"
   assert_status 0
   assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 2.0.1 installed.'
   assert_str_not_contains "${CAPTURED_STDOUT}" ': OK'

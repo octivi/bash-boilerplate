@@ -124,7 +124,7 @@ main() {
     "${install_command[@]}" -T -m "${mode}" -- "${tmp_dir}/${artifact}" "${target}" || {
       status=$?
       printf 'Cannot install %s (status %s). Installation may be incomplete.\n' "${target}" "${status}" >&2
-      printf 'Retry with: curl -fsSL %s/releases/download/v%s/install | OBB_VERSION=%s bash\n' "${repo_url}" "${version}" "${version}" >&2
+      printf 'Retry with: (set -o pipefail; curl -fsSL %s/releases/download/v%s/install | OBB_VERSION=%s bash)\n' "${repo_url}" "${version}" "${version}" >&2
       exit "${status}"
     }
   done
