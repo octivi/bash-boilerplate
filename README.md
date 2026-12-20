@@ -522,6 +522,10 @@ each with a corresponding `.sha256sum` checksum file.
 - `octivi-bash-boilerplate-header`
 - `octivi-bash-boilerplate-update`
 
+For v2.0.0 only, the release also includes byte-identical copies of the three checksum files
+with the legacy `.sha256` suffix, for migration from 1.3.0. Later releases publish only
+`.sha256sum` checksums.
+
 ## License
 
 All content is provided under the terms of [The MIT License](LICENSE).

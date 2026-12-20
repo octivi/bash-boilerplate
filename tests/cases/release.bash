@@ -455,7 +455,56 @@ test_retry_after_rejected_push() {
   assert_equal "${actual}" "${before}"
 }
 
+# Execute the actual workflow body, without requiring GitHub or repository tags.
+test_release_checksum_assets() {
+  local workflow="${__my_dir}/../.github/workflows/release.yml"
+  local tag artifact directory expected actual
+  local -a assets=(octivi-bash-boilerplate{,-header,-update})
+  assert_file_contains "${workflow}" 'id: checksums'
+  # shellcheck disable=SC2016
+  assert_file_contains "${workflow}" 'files: ${{ steps.checksums.outputs.files }}'
+  assert_file_contains "${workflow}" 'fail_on_unmatched_files: true'
+  awk '
+    /^      - name: Generate SHA256 checksum$/ { step = 1; next }
+    step && /^        run: \|$/ { body = 1; next }
+    body && /^      - name:/ { exit }
+    body { sub(/^          /, ""); print }
+  ' "${workflow}" > "${TEST_DIR}/generate"
+  [[ -s ${TEST_DIR}/generate ]] || fail 'Missing checksum generation step'
+  for tag in v2.0.0 v2.0.1; do
+    directory="${TEST_DIR}/${tag}"
+    mkdir -- "${directory}"
+    cp -- "${__my_dir}/../install" "${assets[@]/#/${__my_dir}/../}" "${directory}/"
+    (
+      cd -- "${directory}"
+      GITHUB_REF_NAME="${tag}" GITHUB_OUTPUT="${TEST_DIR}/output-${tag}" \
+        bash -e "${TEST_DIR}/generate"
+      expected=$'files<<EOF\n./install'
+      for artifact in "${assets[@]}"; do
+        expected+=$'\n'"./${artifact}"$'\n'"./${artifact}.sha256sum"
+        if [[ ${tag} == v2.0.0 ]]; then
+          cmp -- "${artifact}.sha256sum" "${artifact}.sha256"
+          expected+=$'\n'"./${artifact}.sha256"
+        else
+          [[ ! -e ${artifact}.sha256 ]] || fail 'Unexpected legacy checksum'
+        fi
+        sha256sum -- "${artifact}" > "${TEST_DIR}/expected-manifest"
+        cmp -- "${TEST_DIR}/expected-manifest" "${artifact}.sha256sum"
+      done
+      expected+=$'\nEOF'
+      actual=$(<"${TEST_DIR}/output-${tag}")
+      assert_equal "${actual}" "${expected}"
+      if [[ ${tag} == v2.0.0 ]]; then
+        sha256sum -c -- *.sha256 *.sha256sum
+      else
+        sha256sum -c -- *.sha256sum
+      fi
+    )
+  done
+}
+
 run_release_tests() {
+  run_test test_release_checksum_assets
   run_test test_stable_release_tags
   run_test test_invalid_release_changelogs
   run_test test_valid_release_changelog

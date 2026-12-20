@@ -44,10 +44,21 @@ jobs:
           release_notes: release-notes.md
 
       - name: Generate SHA256 checksum
+        id: checksums
         run: |
-          for artifact in octivi-bash-boilerplate{,-header,-update}; do
-            sha256sum -- "${artifact}" > "${artifact}.sha256sum"
-          done
+          {
+            echo 'files<<EOF'
+            echo './install'
+            for artifact in octivi-bash-boilerplate{,-header,-update}; do
+              sha256sum -- "${artifact}" > "${artifact}.sha256sum"
+              printf './%s\n' "${artifact}" "${artifact}.sha256sum"
+              if [[ ${GITHUB_REF_NAME} == v2.0.0 ]]; then
+                cp -- "${artifact}.sha256sum" "${artifact}.sha256"
+                printf './%s\n' "${artifact}.sha256"
+              fi
+            done
+            echo 'EOF'
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Append install instructions to release notes
         run: |
@@ -87,14 +98,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           body_path: ${{ steps.release_notes.outputs.release_notes }}
           generate_release_notes: false
-          files: |
-            ./install
-            ./octivi-bash-boilerplate
-            ./octivi-bash-boilerplate.sha256sum
-            ./octivi-bash-boilerplate-header
-            ./octivi-bash-boilerplate-header.sha256sum
-            ./octivi-bash-boilerplate-update
-            ./octivi-bash-boilerplate-update.sha256sum
+          files: ${{ steps.checksums.outputs.files }}
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
