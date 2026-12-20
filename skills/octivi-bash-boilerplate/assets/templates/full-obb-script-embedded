@@ -117,12 +117,13 @@ function now() {
 }
 
 # Call a function for each input line, including empty lines and a final line without LF.
-# Usage: __read_stdin_lines <function_name>
+# Usage: __read_stdin_lines <function_name> [args ...]
 # Returns: 0 when all calls succeed, otherwise the last nonzero callback status.
 function __read_stdin_lines() {
   local func="$1" line status=0
+  shift
   while IFS= read -r line || [[ -n ${line} ]]; do
-    "${func}" "${line}" || status=$?
+    "${func}" "$@" "${line}" || status=$?
   done
   return "${status}"
 }
@@ -145,6 +146,10 @@ function print() {
 function __print_labelled() {
   local label="$1" color="$2" IFS=' '
   shift 2
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines __print_labelled "${label}" "${color}"
+    return
+  fi
   if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then
     print "${color}${label}: $*${__c_rst}"
   else
@@ -156,10 +161,6 @@ function __print_labelled() {
 # Usage: echo "message to print on stderr" | error
 #        error [message to print on stderr]
 function error() {
-  if (($# == 0)) && [[ -p /dev/stdin ]]; then
-    __read_stdin_lines error
-    return
-  fi
   __print_labelled ERROR "${__c_error}" "$@" >&2
 }
 
@@ -167,10 +168,6 @@ function error() {
 # Usage: echo "message to print on stderr" | warning
 #        warning [message to print on stderr]
 function warning() {
-  if (($# == 0)) && [[ -p /dev/stdin ]]; then
-    __read_stdin_lines warning
-    return
-  fi
   __print_labelled WARN "${__c_warning}" "$@" >&2
 }
 
@@ -178,10 +175,6 @@ function warning() {
 # Usage: echo "message to print on stdout" | ok
 #        ok [message to print on stdout]
 function ok() {
-  if (($# == 0)) && [[ -p /dev/stdin ]]; then
-    __read_stdin_lines ok
-    return
-  fi
   __print_labelled OK "${__c_ok}" "$@"
 }
 

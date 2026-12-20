@@ -250,7 +250,8 @@ run_logger_pipeline() {
 test_logging_pipelines() {
   local probe="${TEST_DIR}/logger-source"
   local input=$'\tfirst\t\n\n second \nback\\c 100%'
-  export OBB_PATH="${OBB_FULL_TEMPLATE}" NO_COLOR=1
+  local func label color expected stdout stderr
+  export NO_COLOR=1
   unset FORCE_COLOR
   prepare_logging_probes
 
@@ -261,10 +262,27 @@ test_logging_pipelines() {
   assert_process_output 0 $'TIME \n' '' run_logger_pipeline $'ignored\n' "${probe}" check-input print ''
   assert_process_output 73 $'TIME first\nTIME second\n' '' run_logger_pipeline $'first\nsecond' "${probe}" fail-first-write print
 
-  assert_process_output 0 '' $'TIME ERROR: \tfirst\t\nTIME ERROR: \nTIME ERROR:  second \nTIME ERROR: back\\c 100%\n' run_logger_pipeline "${input}" "${probe}" error
-  assert_process_output 0 '' '' run_logger_pipeline '' "${probe}" error
-  assert_process_output 0 '' $'TIME ERROR: \n' run_logger_pipeline $'ignored\n' "${probe}" check-input error ''
-  assert_process_output 73 '' $'TIME ERROR: first\nTIME ERROR: second\n' run_logger_pipeline $'first\nsecond' "${probe}" fail-first-write error
+  for func in error warning ok; do
+    case "${func}" in
+      error) label=ERROR; color=$'\x1b[0;31m' ;;
+      warning) label=WARN; color=$'\x1b[0;33m' ;;
+      ok) label=OK; color=$'\x1b[0;32m' ;;
+    esac
+    expected="TIME ${label}: "$'\tfirst\t\n'"TIME ${label}: "$'\n'"TIME ${label}: "$' second \n'"TIME ${label}: "$'back\\c 100%\n'
+    stdout='' stderr=''
+    if [[ ${func} == ok ]]; then stdout="${expected}"; else stderr="${expected}"; fi
+    assert_process_output 0 "${stdout}" "${stderr}" run_logger_pipeline "${input}" "${probe}" "${func}"
+    assert_process_output 0 '' '' run_logger_pipeline '' "${probe}" "${func}"
+    expected="TIME ${label}: "$'\n'
+    if [[ ${func} == ok ]]; then stdout="${expected}"; else stderr="${expected}"; fi
+    assert_process_output 0 "${stdout}" "${stderr}" run_logger_pipeline $'ignored\n' "${probe}" check-input "${func}" ''
+    expected="TIME ${label}: first"$'\n'"TIME ${label}: second"$'\n'
+    if [[ ${func} == ok ]]; then stdout="${expected}"; else stderr="${expected}"; fi
+    assert_process_output 73 "${stdout}" "${stderr}" run_logger_pipeline $'first\nsecond' "${probe}" fail-first-write "${func}"
+    expected="TIME ${color}${label}: color"$'\x1b[0m\n'
+    if [[ ${func} == ok ]]; then stdout="${expected}"; else stderr="${expected}"; fi
+    FORCE_COLOR=1 assert_process_output 0 "${stdout}" "${stderr}" run_logger_pipeline color "${probe}" "${func}"
+  done
 
   assert_process_output 73 $'TIME ##########\nTIME # first\nTIME ##########\n' '' bash "${probe}" fail-first-write header first
 }
@@ -273,7 +291,6 @@ test_logging_literal_arguments() {
   local probe mode
   local -a args=('dir\cache' 'literal\n' '\c' '100%' '' $'real\nnewline' 'two words')
   local message=$'dir\\cache literal\\n \\c 100%  real\nnewline two words'
-  export OBB_PATH="${OBB_FULL_TEMPLATE}"
   prepare_logging_probes
 
   # Both full integration modes must match the same messages, streams and statuses.
