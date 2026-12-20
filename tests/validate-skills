@@ -67,7 +67,7 @@ test_embedded_copies() {
   local checkout="${TEST_DIR}/checkout" file=''
   local templates='skills/octivi-bash-boilerplate/assets/templates'
   local -a scripts=(install octivi-bash-boilerplate-update
-    scripts/release tests/run tests/test_shell tests/test_yaml tests/validate-skills)
+    scripts/prettify scripts/release tests/run tests/test_shell tests/test_yaml tests/validate-skills)
   local -a header_files=("${scripts[@]}" "${templates}/header-only-script"
     "${templates}/full-obb-script-source" "${templates}/full-obb-script-embedded")
   local -a full_files=(octivi-bash-boilerplate-update "${templates}/full-obb-script-embedded")

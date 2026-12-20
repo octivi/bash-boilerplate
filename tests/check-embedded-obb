@@ -14,6 +14,7 @@ readonly template_dir='skills/octivi-bash-boilerplate/assets/templates'
 declare -A required=(
   [install]=header
   [octivi-bash-boilerplate-update]=full
+  [scripts/prettify]=header
   [scripts/release]=header
   [tests/run]=header
   [tests/test_shell]=header
