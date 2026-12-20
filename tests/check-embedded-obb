@@ -17,6 +17,7 @@ declare -A required=(
   [scripts/prettify]=header
   [scripts/release]=header
   [tests/run]=header
+  [tests/test_prettify]=header
   [tests/test_shell]=header
   [tests/test_yaml]=header
   [tests/validate-skills]=header

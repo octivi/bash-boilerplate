@@ -21,7 +21,7 @@ init_release_test_repository() {
   cp -R -- "${__my_dir}/../scripts" "${__my_dir}/../skills" .
   cp -- "${OBB_FULL_TEMPLATE}" "${OBB_HEADER_TEMPLATE}" "${UPDATE_OBB}" "${__my_dir}/../README.md" "${__my_dir}/../.prettierrc.yml" .
   mkdir tests
-  cp -- "${__my_dir}"/{check-embedded-obb,run,test_shell,test_yaml,validate-skills} tests/
+  cp -- "${__my_dir}"/{check-embedded-obb,run,test_prettify,test_shell,test_yaml,validate-skills} tests/
   cp -- "${__my_dir}/../install" .
   printf '# Changelog\n' > CHANGELOG.md
   git add .

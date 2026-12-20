@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+#
+# Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
+
+# >>> OBB:BEGIN variant=header source=local version=local
+################################################################################
+# Octivi Bash Boilerplate (OBB) Header
+# Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
+################################################################################
+# Unofficial Bash "Strict Mode"
+# http://redsymbol.net/articles/unofficial-bash-strict-mode/
+set -o errexit -o nounset -o pipefail
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="${BASH_SOURCE[0]##*/}"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
+# Set IFS to just newline and tab
+IFS=$'\n\t'
+################################################################################
+# <<< OBB:END
+
+if [[ $# -eq 0 ]]; then
+  set -- .
+fi
+
+prettier --version
+echo
+
+exec prettier --check --ignore-unknown "$@"
