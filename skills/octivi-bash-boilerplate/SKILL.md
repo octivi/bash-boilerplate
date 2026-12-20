@@ -42,8 +42,7 @@ command, use no OBB integration. Otherwise choose exactly one mode per script:
 3. Copy the chosen file from this skill's `assets/templates/` directory, as shown in the workflow.
 4. Implement business logic outside OBB marker blocks. The header and full-source variants call
    `main "$@"` explicitly. The full-embedded block invokes it automatically on direct execution.
-   For full-source, set `OBB_PATH` when the library cannot be discovered through `PATH` or beside
-   the script.
+   For full-source, set `OBB_PATH` to a readable regular library file.
 5. If a marker block is unpopulated or stale, run: `octivi-bash-boilerplate-update <script>`.
 6. Run quality gates from `references/checklist.md` and resolve all required failures.
 
@@ -62,11 +61,10 @@ The final response must include:
   - `octivi-bash-boilerplate`
   - `octivi-bash-boilerplate-header`
   - `octivi-bash-boilerplate-update`
-- Do not edit `assets/templates/*` marker payloads manually; regenerate with:
-  `scripts/generate-skill-templates`.
+- Do not edit `assets/templates/*` marker payloads manually; refresh in the OBB repository with:
+  `./octivi-bash-boilerplate-update -- skills/octivi-bash-boilerplate/assets/templates/{header-only-script,full-obb-script-source,full-obb-script-embedded}`.
 - In the OBB repository, validate marker copies with `./tests/check-embedded-obb` and template
-  freshness with `./tests/validate-skills`. The generator's `--check` option reports stale paths
-  and the regeneration command.
+  versions with the same checker. Run `./tests/validate-skills` to exercise the templates.
 - Repository test cases and helpers live under `tests/cases/` and `tests/lib/`. Update the header
   in `tests/run` using the regular updater.
 

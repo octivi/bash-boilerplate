@@ -189,7 +189,7 @@ validate_pending_readme() {
 }
 
 validate_pending_templates() {
-  local tag="$1" changes template
+  local template_update="$1" changes template
   local -a templates=("${template_dir}/header-only-script" "${template_dir}/full-obb-script-source" "${template_dir}/full-obb-script-embedded")
 
   # A previous attempt may have stamped only some templates before failing.
@@ -214,7 +214,7 @@ validate_pending_templates() {
     fi
     # Only a version stamp applied to the committed template is safe to reuse.
     git show "HEAD:${template}" |
-      sed -E "s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${tag}/" |
+      sed -E "${template_update}" |
       cmp -s -- - "${template}" ||
       fail 1 "Commit or set aside changes to ${template} before releasing."
   done
@@ -250,16 +250,17 @@ validate_existing_tag() {
   readme_matches_release "${readme_update}" ||
     fail 1 "README.md in ${tag} has outdated release examples. Expected ${tag}."
   # Verify that the tagged templates match their committed sources and release stamp.
-  ./scripts/generate-skill-templates --check --version "${tag}"
+  EXPECTED_TEMPLATE_VERSION="${tag#v}" ./tests/check-embedded-obb > /dev/null
 }
 
 prepare_new_release() {
-  local tag="$1" release_message="$2" readme_update="$3" commit="$4"
-  shift 4
+  local tag="$1" release_message="$2" readme_update="$3" commit="$4" template_update="$5"
+  shift 5
   local commit_subject changes diff_status=0
 
   # Stamp the templates before committing the files that the release will use.
-  ./scripts/generate-skill-templates --version "${tag}"
+  sed -i -E "${template_update}" "${template_dir}"/{header-only-script,full-obb-script-source,full-obb-script-embedded}
+  EXPECTED_TEMPLATE_VERSION="${tag#v}" ./tests/check-embedded-obb > /dev/null
   # Stamp README examples with this release version.
   sed -i -E "${readme_update}" README.md
   # Check whether a previous attempt already created the release commit.
@@ -306,6 +307,7 @@ main() {
   local branch_ref='refs/heads/main'
   local release_message="chore: release ${tag}"
   local readme_update="s/^(release_tag=|    release_tag: |# >>> OBB:BEGIN variant=full source=github version=)v([0-9]+\.[0-9]+\.[0-9]+|X\.Y\.Z)$/\1${tag}/"
+  local template_update="s/^(# >>> OBB:BEGIN variant=(header|full) source=local version=)[^[:space:]]+$/\1${tag#v}/"
   local -a release_files=(CHANGELOG.md README.md "${template_dir}")
   local checked_out_ref commit tag_object tag_status=0
 
@@ -340,8 +342,8 @@ main() {
       ;;
     1)
       validate_worktree "${readme_update}" "${release_files[@]}"
-      validate_pending_templates "${tag}"
-      prepare_new_release "${tag}" "${release_message}" "${readme_update}" "${commit}" "${release_files[@]}"
+      validate_pending_templates "${template_update}"
+      prepare_new_release "${tag}" "${release_message}" "${readme_update}" "${commit}" "${template_update}" "${release_files[@]}"
       # Resolve the prepared commit to use as the target of the new tag.
       commit=$(git rev-parse "${branch_ref}")
       # Create the tag only after the release commit and clean-tree check succeeded.

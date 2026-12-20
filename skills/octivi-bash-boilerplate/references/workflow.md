@@ -18,7 +18,7 @@ logic, stop here and keep it as a plain wrapper with no OBB header or marker blo
 | Mode            | Choose when                                        | Notes                                                  |
 | --------------- | -------------------------------------------------- | ------------------------------------------------------ |
 | `header`        | Small, straightforward scripts                     | Keep local helpers minimal and explicit                |
-| `full-source`   | Medium/large scripts with reusable helpers         | Source OBB library via `OBB_PATH` or runtime discovery |
+| `full-source`   | Medium/large scripts with reusable helpers         | Source OBB library via explicit `OBB_PATH` |
 | `full-embedded` | Medium/large scripts requiring standalone delivery | Keep `variant=full` marker block at script end         |
 
 If uncertain between full variants, prefer `full-source` during active development and
@@ -39,11 +39,11 @@ bash ./hello.sh -n Alice
 
 # Full-source
 cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source ./generate-source.sh
-OBB_PATH="${PWD}/octivi-bash-boilerplate" bash ./generate-source.sh -o ./source.txt -v
+OBB_PATH="${PWD}/octivi-bash-boilerplate" bash ./generate-source.sh Alice
 
 # Full-embedded
 cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded ./generate-embedded.sh
-bash ./generate-embedded.sh -o ./embedded.txt -v
+bash ./generate-embedded.sh Alice
 ```
 
 Each template provides help with `-h`. For an installed skill, resolve the template path relative
@@ -53,14 +53,14 @@ When changing the root OBB sources or updater in the OBB repository, refresh the
 using the updater, regenerate the template payloads and commit the updated copies with the changes.
 
 ```bash
-./scripts/generate-skill-templates
+./octivi-bash-boilerplate-update -- skills/octivi-bash-boilerplate/assets/templates/{header-only-script,full-obb-script-source,full-obb-script-embedded}
 ./tests/check-embedded-obb
 ./tests/validate-skills
 ```
 
 The embedded-block check verifies required and discovered script blocks against the root sources.
-The generator's `--check` mode reports stale template paths and a regeneration command, including
-the requested version when supplied.
+The checker also verifies template versions. Local refresh resets their version to `local`; each
+file is replaced individually. Inspect and retry the command after a failure.
 
 ## 4. Implement Logic Outside Markers
 
@@ -78,9 +78,7 @@ call when loaded with `source` or `.`.
 When Bash reads commands from stdin or runs `bash -c`, the header leaves `__my_name`,
 `__my_dir`, and `__my_path` empty. Piping data into `bash script.sh` preserves all three.
 Check `[[ -n ${__my_dir} ]]` before using `"${__my_dir}/config"` to avoid reading `/config`.
-The full-source template uses an explicit `OBB_PATH` when provided, otherwise it looks up the
-library in `PATH`. If the selected file is unreadable, it tries the library beside the script.
-Without a script directory, set `OBB_PATH` or make the library discoverable on `PATH`.
+The full-source template requires `OBB_PATH` pointing to a readable regular library file.
 
 In either full mode, `usage` reads `#/` comments from the script file. If the script also runs
 without a file, pass a short fallback such as `usage 'Usage: bash -s -- [-h]'`. Without a

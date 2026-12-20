@@ -14,7 +14,6 @@ readonly template_dir='skills/octivi-bash-boilerplate/assets/templates'
 declare -A required=(
   [install]=header
   [octivi-bash-boilerplate-update]=full
-  [scripts/generate-skill-templates]=header
   [scripts/release]=header
   [tests/run]=header
   [tests/test_shell]=header
@@ -28,6 +27,7 @@ tmp_dir=''
 header_count=0
 full_count=0
 errors=0
+template_version="${EXPECTED_TEMPLATE_VERSION:-}"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -87,7 +87,7 @@ block_positions() {
 }
 
 check_block() {
-  local file="$1" variant="$2" start="$3" end="$4" status=0
+  local file="$1" variant="$2" start="$3" end="$4" status=0 marker version
   local -a edits=(-e "${start},${end}p")
   if (( !start || !end )); then
     report "${file}" "${variant}" 'Missing or incomplete OBB block'
@@ -99,7 +99,19 @@ check_block() {
     full_count=$((full_count + 1))
   fi
   if [[ ${file} == "${template_dir}/"* && -n ${required[${file}]:-} ]]; then
-    # Only the version value is delegated to the generator in validate-skills.
+    marker=$(sed -n "${start}p" "./${file}") || fail "Cannot read ${file}"
+    version="${marker##* version=}"
+    if [[ ! ${version} =~ ^(local|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+      report "${file}" "${variant}" 'Invalid template version'
+      return
+    fi
+    if [[ -z ${template_version} ]]; then
+      template_version="${version}"
+    elif [[ ${version} != "${template_version}" ]]; then
+      report "${file}" "${variant}" "Expected template version ${template_version}, found ${version}"
+      return
+    fi
+    # Compare payload and metadata after normalizing the checked version.
     edits=(-e "${start}s/ version=[^[:space:]]*$/ version=local/" "${edits[@]}")
   fi
   # Extract the selected block without changing its line endings or payload.

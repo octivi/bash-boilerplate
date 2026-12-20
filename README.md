@@ -43,17 +43,16 @@ bash ./hello.sh -n Alice
 
 ```bash
 cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-source ./generate-source.sh
-OBB_PATH="${PWD}/octivi-bash-boilerplate" bash ./generate-source.sh -o ./source.txt -v
+OBB_PATH="${PWD}/octivi-bash-boilerplate" bash ./generate-source.sh Alice
 ```
 
-Set `OBB_PATH` to a readable library file when it cannot be found through `PATH` or beside the
-script.
+Set `OBB_PATH` to a readable regular library file.
 
 **Full with an embedded library**
 
 ```bash
 cp skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded ./generate-embedded.sh
-bash ./generate-embedded.sh -o ./embedded.txt -v
+bash ./generate-embedded.sh Alice
 ```
 
 Use `-h` for help. Edit the business logic outside the generated OBB marker blocks.
@@ -78,13 +77,11 @@ installer.
 
 - **Header and full library:** Bash 4.4 or newer. The header uses `basename` and `dirname` when
   running a script file. The full library also uses `sed` when extracting help from a file.
-- **Full templates:** GNU coreutils for the example output-file operation, including `mktemp`
-  and `mv -T`.
 - Spinner animation requires a controlling terminal and support for opening a process substitution
   pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
   per spinner.
 - **Updater:** Bash 4.4 or newer, GNU coreutils (`basename`, `dirname`, `cat`, `cp`, `mktemp`,
-  `mv`, `rm`), `awk`, `grep` and `cmp` (from diffutils), plus `sed` for help from a script file.
+  `mv`, `rm`), `awk` and `cmp` (from diffutils), plus `sed` for help from a script file.
   In particular, it uses GNU `cp --attributes-only --preserve=mode,ownership,xattr` and `mv -T`.
 - **Installer:** Bash 4.4 or newer, `awk` and GNU coreutils (`basename`, `dirname`, `install`,
   `mktemp`, `rm`, `sha256sum`), including `install -T`. Installation
@@ -258,12 +255,11 @@ library. Copy it to your project, then point `OBB_PATH` to the library file. For
 under `/usr/local/share`, run:
 
 ```bash
-OBB_PATH=/usr/local/share/octivi-bash-boilerplate bash ./your-script -o ./output.txt
+OBB_PATH=/usr/local/share/octivi-bash-boilerplate bash ./your-script Alice
 ```
 
-The template sources the library and calls `main` explicitly. When `OBB_PATH` is unset or empty,
-it looks for `octivi-bash-boilerplate` in `PATH`. If the selected file is unreadable, it also tries
-a library file next to the script. The template's header provides strict mode in either case.
+The template sources the library specified by `OBB_PATH` and calls `main` explicitly. The header
+provides strict mode.
 
 ## Full library API
 
@@ -308,22 +304,21 @@ outside `PATH`, as in the following examples.
 /usr/local/share/octivi-bash-boilerplate-update ./script-a ./script-b
 release_tag=v1.3.0
 /usr/local/share/octivi-bash-boilerplate-update -u "${release_tag}" ./script-a
-/usr/local/share/octivi-bash-boilerplate-update --variant header ./script-a ./script-b
+/usr/local/share/octivi-bash-boilerplate-update ./script-with-both-blocks
 ```
 
-`--variant` accepts `full` or `header`. Without `--variant`, each marked block must define
-`variant=full|header` in its `# >>> OBB:BEGIN ...` marker. With `--variant`, the marker may omit
-the variant or specify a valid variant to override. Invalid or duplicate variant attributes are
-rejected even when `--variant` is supplied. Use `--` before target names beginning with a dash.
+Each BEGIN marker must contain exactly one `variant=full` or `variant=header` attribute.
+Use `--` before target names beginning with a dash.
 
 When `-u/--use` is set, the script downloads release assets and verifies their `.sha256` checksums
 before updating any target files. This option is required when the updater itself runs from
 standard input or via `bash -c` because it has no directory to search for local OBB files.
 
 For both local and downloaded sources, the updater prepares the two blocks before changing any
-target. It checks readability, Bash syntax, strict mode in the header and the library's
-`main "$@"` invocation. It removes paired STRIP sections from the header and retains the library
-contents. The library's test suite verifies its API.
+target. It checks readability, nonempty contents and paired STRIP sections in the header.
+The local source author is responsible for its contents. CI checks Bash syntax and library behavior.
+Checksums detect corrupted downloads but cannot protect against simultaneous replacement of an asset
+and its checksum.
 
 For official releases, `--use` accepts three dot-separated decimal numbers with an optional lowercase
 `v` prefix (for example, `1.3.0` or `v1.3.0`). Like the installer, the updater accepts leading zeros
@@ -331,9 +326,9 @@ for compatibility with older tags. New official release tags created by `scripts
 the `v` prefix and disallow leading zeros.
 
 With a custom `OBB_RELEASE_BASE_URL` or `OBB_REPO`, `--use` also accepts prerelease and build suffixes
-such as `1.3.0-rc.1+build.2`, following the template generator's tag format (dot-separated identifiers
-of ASCII letters, digits and hyphens). The updater adds the `v` prefix when omitted.
-Both `--use` (including `-u`) and `--variant` require valid, nonempty values whenever provided.
+such as `1.3.0-rc.1+build.2`, with dot-separated identifiers
+of ASCII letters, digits and hyphens. The updater adds the `v` prefix when omitted.
+`--use` (including `-u`) requires a valid, nonempty value.
 Invalid values fail with exit status 2 before downloading or updating any files.
 
 If a target file has no OBB markers, it is skipped with a warning. Symbolic links are rejected.
@@ -433,20 +428,21 @@ When changing the OBB sources or updater, regenerate the skill templates locally
 updated templates in the same commit.
 
 ```bash
-./scripts/generate-skill-templates
+./octivi-bash-boilerplate-update -- skills/octivi-bash-boilerplate/assets/templates/{header-only-script,full-obb-script-source,full-obb-script-embedded}
 ./tests/check-embedded-obb
 ./tests/validate-skills
 ```
 
-The [Tests workflow](.github/workflows/tests.yml) checks template freshness on branch pushes and
-pull requests. If the templates are out of date, the generator's check reports their relative paths
-and the regeneration command.
-On release tags, `tests/validate-skills` also checks that the template version matches the tag.
+Local refresh restores version `local` and replaces each changed template atomically.
+If a refresh fails, inspect the results and rerun the command.
+The [Tests workflow](.github/workflows/tests.yml) checks template freshness and consistent versions
+on branch pushes and pull requests. On release tags, the embedded-block check also requires the
+exact release version.
 The embedded-block check verifies required headers and full blocks in repository scripts and
 templates against the root sources. It discovers new Bash scripts using the OBB convention of a
 header in the opening comment preamble and a full block at the end of the script, optionally
 followed by the template's `is_sourced` guard. Repository scripts use the `local` version, and
-`tests/validate-skills` checks template versions. The checker reads repository files without
+all four template markers must share a version. The checker reads repository files without
 executing them and ignores documentation and data under `tests/fixtures/`. Test cases live in
 `tests/cases/`, so `tests/run` can be updated like any other script containing an OBB header.
 
@@ -489,10 +485,9 @@ publish.
 ```
 
 The script first checks that the changelog starts with a unique, dated release entry matching the
-requested tag, containing release notes and defining the correct release link. Use
+requested tag, containing release notes and defining exactly one visible, correct release link. Use
 `./scripts/release --check-changelog v1.4.0` to validate the entry independently. The script updates
-the release tags in the README examples, regenerates the skill templates with the tag in their OBB
-markers and records those updates together with any pending changelog changes in a single release
+the release tags in the README examples, stamps the release version in the skill templates’ OBB markers and records those updates together with any pending changelog changes in a single release
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
 the tag to `origin` atomically. If committing, tagging or pushing fails, resolve the Git error and
 rerun the same command. The script accepts pending generated updates for that tag and reuses an

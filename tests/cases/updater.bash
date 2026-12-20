@@ -11,15 +11,14 @@
 test_help_shows_variant_values() {
   run_and_capture "${UPDATE_OBB}" --help
   assert_status "0"
-  assert_str_contains "${CAPTURED_STDERR}" "--variant full|header"
-  assert_str_not_contains "${CAPTURED_STDERR}" "--variant auto|full|header"
+  assert_str_contains "${CAPTURED_STDERR}" "variant=header or variant=full"
   assert_str_contains "${CAPTURED_STDERR}" 'e.g. v1.3.0'
   assert_str_contains "${CAPTURED_STDERR}" 'text files without NUL bytes'
   assert_str_contains "${CAPTURED_STDERR}" 'Edits made during an update can be lost.'
 
   run_and_capture bash -s -- --help < "${UPDATE_OBB}"
   assert_status "0"
-  assert_str_contains "${CAPTURED_STDERR}" "--variant full|header"
+  assert_str_contains "${CAPTURED_STDERR}" "Usage:"
 
   run_and_capture bash -s -- target.sh < "${UPDATE_OBB}"
   assert_status "2"
@@ -239,61 +238,19 @@ test_updates_multiple_blocks_with_mixed_variants() {
   cmp -- "${file}" "${tmp}/expected"
 }
 
-test_cli_variant_overrides_marker_variant() {
-  local tmp="${TEST_DIR}"
-  local file=''
-  file="${tmp}/override-variant.sh"
-
-  printf '%s\n' \
-    '# >>> OBB:BEGIN variant=header source=local version=old' \
-    'OLD' \
-    '# <<< OBB:END' > "${file}"
-
-  run_and_capture "${UPDATE_OBB}" --variant full "${file}"
-  assert_status "0"
-  assert_file_contains "${file}" "# >>> OBB:BEGIN variant=full source=local version=local"
-  assert_file_not_contains "${file}" "# >>> OBB:BEGIN variant=header source=local version=local"
-}
-
-test_missing_variant_without_override_fails() {
-  local tmp="${TEST_DIR}"
-  local file=''
-  file="${tmp}/missing-variant.sh"
-
-  printf '%s\n' \
-    '# >>> OBB:BEGIN source=local version=old' \
-    'OLD' \
-    '# <<< OBB:END' > "${file}"
-
-  run_and_capture "${UPDATE_OBB}" "${file}"
-  assert_status "1"
-  assert_str_contains "${CAPTURED_STDERR}" "missing variant for marked OBB block #1"
-
-  run_and_capture "${UPDATE_OBB}" --variant header "${file}"
-  assert_status "0"
-  assert_file_contains "${file}" "# >>> OBB:BEGIN variant=header source=local version=local"
-}
-
 test_invalid_marker_variants() {
-  local tmp="${TEST_DIR}" attributes='' file='' variant=''
-  local -a options=()
+  local tmp="${TEST_DIR}" attributes='' file=''
   file="${tmp}/invalid-marker"
 
-  for attributes in 'variant=fuller' 'badvariant=header' 'variant=header variant=full' \
+  for attributes in 'source=local' 'variant=fuller' 'badvariant=header' 'variant=header variant=full' \
     'variant=header variant=header' 'variant=' 'variant=unknown'; do
     printf '%s\n' '# >>> OBB:BEGIN variant=header' OLD '# <<< OBB:END' \
       "# >>> OBB:BEGIN ${attributes}" OLD '# <<< OBB:END' > "${tmp}/original"
     cp -- "${tmp}/original" "${file}"
-    for variant in '' header; do
-      # An unrelated attribute is equivalent to an omitted variant.
-      [[ ${attributes} == badvariant=* && -n ${variant} ]] && continue
-      options=()
-      [[ -z ${variant} ]] || options=(--variant "${variant}")
-      run_and_capture "${UPDATE_OBB}" "${options[@]}" "${file}"
-      assert_status "1"
-      assert_str_contains "${CAPTURED_STDOUT}" "failed=1"
-      cmp -s -- "${tmp}/original" "${file}" || fail "Invalid marker changed ${file}: ${attributes}"
-    done
+    run_and_capture "${UPDATE_OBB}" "${file}"
+    assert_status 1
+    assert_str_contains "${CAPTURED_STDOUT}" "failed=1"
+    cmp -s -- "${tmp}/original" "${file}" || fail "Invalid marker changed ${file}: ${attributes}"
   done
 }
 
@@ -326,19 +283,17 @@ EOF
   export PATH="${tmp}/bin:${PATH}" CURL_LOG="${tmp}/curl.log" TMPDIR="${tmp}/staging"
   export OBB_REPO=octivi/bash-boilerplate OBB_RELEASE_BASE_URL=''
 
-  for scenario in missing missing-variant empty next-option invalid-version invalid-variant \
-    official-suffix repeated-use repeated-variant custom-suffix; do
+  for scenario in missing empty next-option invalid-version unknown-option \
+    official-suffix repeated-use custom-suffix; do
     OBB_RELEASE_BASE_URL=''
     case "${scenario}" in
       missing) options=(-u) ;;
-      missing-variant) options=(--variant) ;;
       empty) options=(--use '') ;;
-      next-option) options=(--variant --help) ;;
+      next-option) options=(--use --help) ;;
       invalid-version) options=(--use v1.3.0/../v1.2.0) ;;
-      invalid-variant) options=(--variant auto) ;;
+      unknown-option) options=(--variant) ;;
       official-suffix) options=(--use v1.3.0-rc.1) ;;
       repeated-use) options=(-u latest --use v1.3.0) ;;
-      repeated-variant) options=(--variant unknown --variant header) ;;
       custom-suffix)
         OBB_RELEASE_BASE_URL="file://${tmp}"
         options=(--use v1.3.0-rc..1)
@@ -377,7 +332,7 @@ test_missing_update_commands() {
   assert_update_targets_unchanged "${tmp}"
 
   # Supply the remaining local tools while leaving download tools unavailable.
-  for command in awk cat cmp cp grep mktemp mv rm; do
+  for command in awk cat cmp cp mktemp mv rm; do
     tool_path=$(command -v "${command}")
     ln -s -- "${tool_path}" "${tmp}/bin/${command}"
   done
@@ -560,7 +515,7 @@ test_invalid_update_sources() {
   cp -- "${UPDATE_OBB}" "${source_dir}/"
   create_update_targets "${tmp}"
 
-  for invalid_case in empty directory unclosed-strip orphan-strip nested-strip stripped-code comments syntax; do
+  for invalid_case in empty directory unclosed-strip orphan-strip nested-strip stripped-code; do
     cp -- "${OBB_HEADER_TEMPLATE}" "${header}"
     cp -- "${OBB_FULL_TEMPLATE}" "${full}"
     source_file="${header}"
@@ -571,10 +526,8 @@ test_invalid_update_sources() {
       orphan-strip) printf '# OBB:STRIP-END\n' >> "${header}" ;;
       nested-strip) printf '%s\n' '# OBB:STRIP-BEGIN' '# OBB:STRIP-BEGIN' '# OBB:STRIP-END' '# OBB:STRIP-END' >> "${header}" ;;
       stripped-code)
-        printf '%s\n' '# comment' '# OBB:STRIP-BEGIN' 'set -euo pipefail' '# OBB:STRIP-END' > "${header}"
+        printf '%s\n' '# OBB:STRIP-BEGIN' 'set -euo pipefail' '# OBB:STRIP-END' > "${header}"
         ;;
-      comments) source_file="${full}"; printf '# only a comment\n\n' > "${full}" ;;
-      syntax) printf 'if\n' >> "${header}" ;;
       *) fail "Unknown source test case: ${invalid_case}" ;;
     esac
 
@@ -591,13 +544,13 @@ test_invalid_update_sources() {
   # A correctly checksummed download must still pass source validation.
   local release_dir="${tmp}/release/v1.3.0"
   create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
-  printf 'if\n' >> "${release_dir}/octivi-bash-boilerplate-header"
+  printf '# OBB:STRIP-BEGIN\n' >> "${release_dir}/octivi-bash-boilerplate-header"
   (cd -- "${release_dir}" && sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256)
   run_and_capture env OBB_RELEASE_BASE_URL="file://${tmp}/release" \
     "${UPDATE_OBB}" --use v1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
   assert_status 1
   assert_equal "${CAPTURED_STDOUT}" ''
-  assert_str_contains "${CAPTURED_STDERR}" 'Invalid Bash syntax in source:'
+  assert_str_contains "${CAPTURED_STDERR}" 'Cannot prepare source'
   assert_update_targets_unchanged "${tmp}"
 }
 
@@ -610,8 +563,6 @@ test_update_source_variations() {
 
   # Older releases use the shorthand strict-mode declaration.
   sed -i 's/^set -o errexit -o nounset -o pipefail$/set -euo pipefail/' "${source_dir}/octivi-bash-boilerplate-header"
-  # A consistent private function rename does not affect the updater.
-  sed -i 's/__read_stdin_lines/__read_input_lines/g' "${source_dir}/octivi-bash-boilerplate"
   # Library strip-like comments remain literal, and source code is never executed.
   printf '\n# OBB:STRIP-BEGIN\nexit 99\n' >> "${source_dir}/octivi-bash-boilerplate"
 
@@ -619,8 +570,6 @@ test_update_source_variations() {
   assert_status 0
   assert_file_contains "${tmp}/header.sh" 'set -euo pipefail'
   assert_file_not_contains "${tmp}/header.sh" '# OBB:STRIP-BEGIN'
-  assert_file_contains "${tmp}/full.sh" 'function __read_input_lines()'
-  assert_file_not_contains "${tmp}/full.sh" '__read_stdin_lines'
   assert_file_contains "${tmp}/full.sh" '# OBB:STRIP-BEGIN'
   assert_file_contains "${tmp}/full.sh" 'exit 99'
 }
@@ -653,8 +602,6 @@ run_updater_tests() {
   run_test "update_write_failure_and_signal" test_update_write_failure_and_signal
   run_test "update_comparison_error" test_update_comparison_error
   run_test "updates_multiple_blocks_with_mixed_variants" test_updates_multiple_blocks_with_mixed_variants
-  run_test "cli_variant_overrides_marker_variant" test_cli_variant_overrides_marker_variant
-  run_test "missing_variant_without_override_fails" test_missing_variant_without_override_fails
   run_test "invalid_marker_variants" test_invalid_marker_variants
   run_test "invalid_update_options" test_invalid_update_options
   run_test "missing_update_commands" test_missing_update_commands

@@ -6,7 +6,7 @@
 # Part of the Octivi Bash Boilerplate (OBB) project (https://github.com/octivi/bash-boilerplate)
 # Maintained by Octivi's DevOps team (https://octivi.com/devops)
 #
-# Validate Octivi Bash Boilerplate skill assets and template generation.
+# Validate Octivi Bash Boilerplate skill assets and embedded copies.
 
 # >>> OBB:BEGIN variant=header source=local version=local
 ################################################################################
@@ -35,82 +35,11 @@ IFS=$'\n\t'
 source "${__my_dir}/../octivi-bash-boilerplate"
 
 readonly SKILL_ROOT="${__my_dir}/../skills/octivi-bash-boilerplate"
-readonly GENERATE_TEMPLATES="${__my_dir}/../scripts/generate-skill-templates"
 readonly TEMPLATE_DIR="${SKILL_ROOT}/assets/templates"
 readonly ROOT_OBB="${__my_dir}/../octivi-bash-boilerplate"
-readonly ROOT_OBB_HEADER="${__my_dir}/../octivi-bash-boilerplate-header"
-readonly ROOT_OBB_UPDATE="${__my_dir}/../octivi-bash-boilerplate-update"
 
 # shellcheck source-path=SCRIPTDIR source=lib/helpers.bash
 source "${__my_dir}/lib/helpers.bash"
-
-test_generated_assets_are_up_to_date() {
-  local -a options=(--check)
-  if [[ -n ${EXPECTED_TEMPLATE_VERSION:-} ]]; then
-    options+=(--version "${EXPECTED_TEMPLATE_VERSION}")
-  fi
-  assert_process_output 0 $'Skill templates are up to date.\n' '' "${GENERATE_TEMPLATES}" "${options[@]}"
-}
-
-prepare_generator_fixture() {
-  local tmp="${TEST_DIR}"
-  local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
-  mkdir -p "${tmp}/scripts" "${templates}"
-  cp "${GENERATE_TEMPLATES}" "${tmp}/scripts/generate-skill-templates"
-  cp "${ROOT_OBB}" "${ROOT_OBB_HEADER}" "${ROOT_OBB_UPDATE}" "${tmp}/"
-  cp -p "${TEMPLATE_DIR}/"* "${templates}/"
-}
-
-test_source_changes_require_regeneration() {
-  local tmp="${TEST_DIR}" source='' template=''
-  local relative_dir='skills/octivi-bash-boilerplate/assets/templates'
-  local templates="${tmp}/${relative_dir}"
-  local generator="${tmp}/scripts/generate-skill-templates"
-  prepare_generator_fixture
-  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}" --version v9.9.9
-  cp -a "${templates}" "${tmp}/original"
-
-  # A release stamp survives generation without a requested version when the sources match.
-  assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check
-  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}"
-  for template in "${templates}/"*; do
-    cmp -- "${template}" "${tmp}/original/${template##*/}"
-  done
-
-  for source in "${ROOT_OBB}" "${ROOT_OBB_HEADER}"; do
-    printf '\n# Test source change\n' >> "${tmp}/${source##*/}"
-    if [[ ${source} == "${ROOT_OBB}" ]]; then
-      # With an explicit tag, only the template embedding the changed library is stale.
-      run_and_capture "${generator}" --check --version v9.9.9
-      assert_status 1
-      assert_equal "${CAPTURED_STDOUT}" ''
-      assert_str_contains "${CAPTURED_STDERR}" "${relative_dir}/full-obb-script-embedded"
-      assert_str_not_contains "${CAPTURED_STDERR}" "${relative_dir}/header-only-script"
-      assert_str_not_contains "${CAPTURED_STDERR}" "${relative_dir}/full-obb-script-source"
-      assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates --version v9.9.9 from the repository root'
-    fi
-    run_and_capture "${generator}" --check
-    assert_status 1
-    assert_equal "${CAPTURED_STDOUT}" ''
-    assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates from the repository root'
-    assert_str_not_contains "${CAPTURED_STDERR}" "${tmp}"
-    for template in "${templates}/"*; do
-      assert_str_contains "${CAPTURED_STDERR}" "${relative_dir}/${template##*/}"
-      cmp -s "${template}" "${tmp}/original/${template##*/}" || fail "Check changed ${template}"
-    done
-
-    assert_process_output 0 $'Generated skill templates.\n' '' "${generator}"
-    for template in "${templates}/"*; do
-      assert_file_contains "${template}" '# >>> OBB:BEGIN variant=header source=local version=local'
-      assert_file_not_contains "${template}" 'source=local version=v9.9.9'
-    done
-    assert_file_contains "${templates}/full-obb-script-embedded" '# >>> OBB:BEGIN variant=full source=local version=local'
-    assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check
-    # Restore the baseline before testing the other source independently.
-    cp "${source}" "${tmp}/"
-    cp -p "${tmp}/original/"* "${templates}/"
-  done
-}
 
 embedded_checkout_state() (
   cd -- "$1"
@@ -137,7 +66,7 @@ assert_embedded_check() {
 test_embedded_copies() {
   local checkout="${TEST_DIR}/checkout" file=''
   local templates='skills/octivi-bash-boilerplate/assets/templates'
-  local -a scripts=(install octivi-bash-boilerplate-update scripts/generate-skill-templates
+  local -a scripts=(install octivi-bash-boilerplate-update
     scripts/release tests/run tests/test_shell tests/test_yaml tests/validate-skills)
   local -a header_files=("${scripts[@]}" "${templates}/header-only-script"
     "${templates}/full-obb-script-source" "${templates}/full-obb-script-embedded")
@@ -151,7 +80,17 @@ test_embedded_copies() {
     tests/check-embedded-obb "${header_files[@]}" "${checkout}/")
   git -C "${checkout}" init --quiet
   git -C "${checkout}" add .
+  unset EXPECTED_TEMPLATE_VERSION
   assert_embedded_check "${checkout}" 0
+  # Version stamps must agree across the four markers and match an explicit expectation.
+  sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1''9.9.9/' "${checkout}/${templates}/"*
+  EXPECTED_TEMPLATE_VERSION=9.9.9 assert_embedded_check "${checkout}" 0
+  EXPECTED_TEMPLATE_VERSION=9.9.8 assert_embedded_check "${checkout}" 1     "${templates}/header-only-script (variant=header)" "${templates}/full-obb-script-source (variant=header)"     "${templates}/full-obb-script-embedded (variant=header)" "${templates}/full-obb-script-embedded (variant=full)"
+  sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1local/' "${checkout}/${templates}/header-only-script"
+  run_and_capture "${checkout}/tests/check-embedded-obb"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Expected template version'
+  git -C "${checkout}" restore --worktree -- "${templates}"
 
   # A single check must report every stale copy of both canonical sources.
   printf '\n# Test header source change\n' >> "${checkout}/octivi-bash-boilerplate-header"
@@ -164,8 +103,8 @@ test_embedded_copies() {
   done
   assert_embedded_check "${checkout}" 1 "${stale[@]}"
 
-  # Regeneration fixes the templates while ordinary repository scripts remain stale.
-  "${checkout}/scripts/generate-skill-templates" --version v9.9.9 > /dev/null
+  # Updating fixes the templates while ordinary repository scripts remain stale.
+  "${checkout}/octivi-bash-boilerplate-update" "${checkout}/${templates}/"* > /dev/null
   for file in "${scripts[@]}"; do
     stale_scripts+=("${file} (variant=header)")
   done
@@ -208,89 +147,8 @@ test_embedded_copies() {
     'scripts/new sourced script (variant=header)'
 }
 
-test_generator_comparison_error() {
-  local tmp="${TEST_DIR}"
-  local real_cmp=''
-  local staging_entries=''
-  local template=''
-  local templates="${tmp}/skills/octivi-bash-boilerplate/assets/templates"
-  local generator="${tmp}/scripts/generate-skill-templates"
-  prepare_generator_fixture
-  mkdir -- "${tmp}/bin" "${tmp}/staging"
-  "${generator}" --version v9.9.9 > /dev/null
-  cp -a "${templates}" "${tmp}/original"
-
-  cat <<'EOF' > "${tmp}/bin/cmp"
-#!/usr/bin/env bash
-# Fail only during the generator's comparisons, after updating temporary copies.
-if [[ ${@: -1} == */assets/templates/full-obb-script-embedded ]]; then
-  exit 2
-fi
-exec "${REAL_CMP}" "$@"
-EOF
-  chmod +x "${tmp}/bin/cmp"
-  real_cmp="$(command -v cmp)"
-
-  run_and_capture env PATH="${tmp}/bin:${PATH}" TMPDIR="${tmp}/staging" REAL_CMP="${real_cmp}" \
-    "${generator}" --version v9.9.8
-  assert_status 2
-  assert_equal "${CAPTURED_STDOUT}" ''
-  assert_str_contains "${CAPTURED_STDERR}" 'Cannot compare skill template:'
-  assert_str_contains "${CAPTURED_STDERR}" 'skills/octivi-bash-boilerplate/assets/templates/full-obb-script-embedded (cmp status 2)'
-  for template in "${templates}/"*; do
-    cmp -s "${template}" "${tmp}/original/${template##*/}" || fail "Comparison failure changed ${template}"
-  done
-  staging_entries="$(ls -A "${tmp}/staging")"
-  [[ -z ${staging_entries} ]] || fail "Comparison failure left temporary files"
-}
-
-test_generator_versions() {
-  local generator="${TEST_DIR}/scripts/generate-skill-templates"
-  prepare_generator_fixture
-  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}" --version v9.9.9
-  assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check --version v9.9.9
-  run_and_capture "${generator}" --check --version v9.9.8
-  assert_status 1
-  assert_equal "${CAPTURED_STDOUT}" ''
-  assert_str_contains "${CAPTURED_STDERR}" 'Skill templates are out of date.'
-  assert_str_contains "${CAPTURED_STDERR}" 'Run ./scripts/generate-skill-templates --version v9.9.8 from the repository root'
-  assert_process_output 0 $'Generated skill templates.\n' '' "${generator}" --version v9.9.8
-  assert_process_output 0 $'Skill templates are up to date.\n' '' "${generator}" --check --version v9.9.8
-}
-
-test_generator_update_failures() {
-  local tmp="${TEST_DIR}" template=''
-  local relative_dir='skills/octivi-bash-boilerplate/assets/templates'
-  local templates="${tmp}/${relative_dir}"
-  local generator="${tmp}/scripts/generate-skill-templates"
-  prepare_generator_fixture
-
-  printf '%s\n' '#!/usr/bin/env bash' 'printf "No marked block\n"' > "${templates}/header-only-script"
-  cp -a "${templates}" "${tmp}/original"
-  run_and_capture "${generator}"
-  assert_status 1
-  assert_equal "${CAPTURED_STDOUT}" ''
-  assert_str_contains "${CAPTURED_STDERR}" 'no marked OBB block found'
-  assert_str_contains "${CAPTURED_STDERR}" "No marked OBB block found in ${relative_dir}/header-only-script."
-  for template in "${templates}/"*; do
-    cmp -- "${template}" "${tmp}/original/${template##*/}"
-  done
-
-  cp -p "${TEMPLATE_DIR}/header-only-script" "${templates}/header-only-script"
-  printf '\nif\n' >> "${tmp}/octivi-bash-boilerplate-header"
-  run_and_capture "${generator}"
-  assert_status 1
-  assert_equal "${CAPTURED_STDOUT}" ''
-  assert_str_contains "${CAPTURED_STDERR}" 'Invalid Bash syntax in source:'
-  assert_str_contains "${CAPTURED_STDERR}" 'octivi-bash-boilerplate-header'
-  assert_str_contains "${CAPTURED_STDERR}" 'Cannot update skill templates.'
-  for template in "${templates}/"*; do
-    cmp -- "${template}" "${TEMPLATE_DIR}/${template##*/}"
-  done
-}
-
 test_templates_are_ready_and_runnable() {
-  local tmp="${TEST_DIR}" script='' out_file=''
+  local tmp="${TEST_DIR}" script='' name option entries
   local header="${tmp}/header/hello.sh"
   local full_source="${tmp}/source/generate-source.sh"
   local full_embedded="${tmp}/embedded/generate-embedded.sh"
@@ -317,126 +175,68 @@ test_templates_are_ready_and_runnable() {
     else
       unset OBB_PATH
     fi
-    out_file="${script%/*}/output.txt"
-    run_and_capture bash "${script}" -o "${out_file}" -v
-    assert_status 0
-    assert_str_contains "${CAPTURED_STDOUT}" "Wrote output to ${out_file}"
-    assert_equal "${CAPTURED_STDERR}" ''
-    printf 'Generated by %s from %s\n' "${script##*/}" "${script%/*}" > "${tmp}/expected.output"
-    cmp -- "${tmp}/expected.output" "${out_file}"
-
-    run_and_capture bash "${script}" -h
-    assert_status 0
-    assert_equal "${CAPTURED_STDOUT}" ''
-    assert_str_contains "${CAPTURED_STDERR}" '-o <output-path>'
+    for name in '' Alice; do
+      run_and_capture bash "${script}" "${name}"
+      assert_status 0
+      assert_equal "${CAPTURED_STDOUT#* }" "OK: Hello ${name:-World}!"
+      assert_equal "${CAPTURED_STDERR}" ''
+    done
+    for option in -h --help; do
+      run_and_capture bash "${script}" "${option}"
+      assert_status 0
+      assert_equal "${CAPTURED_STDOUT}" ''
+      assert_str_contains "${CAPTURED_STDERR}" 'Usage: script.sh [name]'
+      run_and_capture bash -s -- "${option}" < "${script}"
+      assert_status 0
+      assert_equal "${CAPTURED_STDOUT}" ''
+      assert_str_contains "${CAPTURED_STDERR}" 'Usage: bash -s -- [name]'
+    done
     run_and_capture bash "${script}" -z
     assert_status 2
     assert_equal "${CAPTURED_STDOUT}" ''
     assert_str_contains "${CAPTURED_STDERR}" 'Unknown option: -z'
-
-    out_file="${script}.stdin.out"
-    assert_process_output 0 '' '' bash -s -- -o "${out_file}" < "${script}"
-    assert_file_contains "${out_file}" 'Generated by bash'
-    run_and_capture bash -s -- -h < "${script}"
-    assert_status 0
+    run_and_capture bash "${script}" Alice Bob
+    assert_status 2
     assert_equal "${CAPTURED_STDOUT}" ''
-    assert_str_contains "${CAPTURED_STDERR}" 'Usage: bash -s -- -o <output-path>'
+    assert_str_contains "${CAPTURED_STDERR}" 'Expected at most one name'
+    run_and_capture bash -s -- Alice < "${script}"
+    assert_status 0
+    assert_equal "${CAPTURED_STDOUT#* }" 'OK: Hello Alice!'
+    assert_equal "${CAPTURED_STDERR}" ''
+    entries=$(ls -A -- "${script%/*}")
+    assert_equal "${entries}" "${script##*/}"
   done
 }
 
 test_full_source_library_lookup() {
-  local tmp="${TEST_DIR}" command='' command_path=''
-  local script="${tmp}/generate.sh"
-  local adjacent="${tmp}/octivi-bash-boilerplate"
-  local path_library="${tmp}/bin/octivi-bash-boilerplate"
+  local tmp="${TEST_DIR}" script="${TEST_DIR}/example.sh" path
   mkdir -- "${tmp}/bin"
   cp "${TEMPLATE_DIR}/full-obb-script-source" "${script}"
-  cp "${ROOT_OBB}" "${adjacent}"
-  cp "${ROOT_OBB}" "${path_library}"
-  # Identify the PATH copy when sourced, while retaining the actual library behavior.
-  printf '\nprintf "PATH library\\n"\n' >> "${path_library}"
-  chmod +x "${path_library}"
+  cp "${ROOT_OBB}" "${tmp}/octivi-bash-boilerplate"
+  cp "${ROOT_OBB}" "${tmp}/library with spaces"
+  cp "${ROOT_OBB}" "${tmp}/lib"
+  printf 'printf "WRONG library\n"\n' > "${tmp}/bin/lib"
 
-  # Isolate PATH without relying on what happens to be installed on the test machine.
-  for command in basename dirname mktemp mv rm; do
-    command_path="$(type -P "${command}")"
-    ln -s -- "${command_path}" "${tmp}/bin/${command}"
+  run_and_capture env OBB_PATH="${tmp}/library with spaces" bash "${script}" -h
+  assert_status 0
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Usage:'
+
+  cd -- "${tmp}"
+  run_and_capture env OBB_PATH=lib PATH="${tmp}/bin:${PATH}" bash "${script}" -h
+  assert_status 0
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'Usage:'
+  for path in '' "${tmp}" "${tmp}/missing"; do
+    run_and_capture env OBB_PATH="${path}" bash "${script}" -h
+    assert_status 2
+    assert_equal "${CAPTURED_STDOUT}" ''
+    assert_str_contains "${CAPTURED_STDERR}" 'OBB_PATH=./octivi-bash-boilerplate'
   done
-
-  assert_process_output 0 '' '' env OBB_PATH="${ROOT_OBB}" PATH="${tmp}/bin" \
-    "${BASH}" "${script}" -o "${tmp}/result"
-  assert_process_output 0 $'PATH library\n' '' env OBB_PATH='' PATH="${tmp}/bin" \
-    "${BASH}" "${script}" -o "${tmp}/result"
-  assert_process_output 0 '' '' env OBB_PATH="${tmp}/missing" PATH="${tmp}/bin" \
-    "${BASH}" "${script}" -o "${tmp}/result"
-
-  # An explicit unreadable path falls back beside the script, even when PATH has a library.
-  rm -- "${adjacent}"
-  assert_process_output 2 '' $'ERROR: Cannot locate Octivi Bash Boilerplate. Set OBB_PATH to a readable library file.\n' \
-    env OBB_PATH="${tmp}/missing" PATH="${tmp}/bin" "${BASH}" "${script}" -o "${tmp}/result"
-
-  # A failed command lookup must also fall back beside the script under strict mode.
-  cp "${ROOT_OBB}" "${adjacent}"
-  rm -- "${path_library}"
-  assert_process_output 0 '' '' env -u OBB_PATH PATH="${tmp}/bin" \
-    "${BASH}" "${script}" -o "${tmp}/result"
-}
-
-test_full_template_output_paths() {
-  local tmp="${TEST_DIR}" script='' output='' staged=''
-  mkdir -- "${tmp}/bin" "${tmp}/staging"
-
-  cat <<'EOF' > "${tmp}/bin/mv"
-#!/usr/bin/env bash
-# Verify staging is beside the destination, then simulate a failed replacement.
-set -eu
-if [[ $(dirname -- "${@: -2:1}") != "$(dirname -- "${@: -1}")" ]]; then
-  printf 'Temporary file is outside the destination directory\n' >&2
-  exit 74
-fi
-printf '%s\n' "${@: -2:1}" > "${STAGED_PATH_FILE}"
-printf 'Injected move failure\n' >&2
-exit 73
-EOF
-  chmod +x "${tmp}/bin/mv"
-  printf 'keep me\n' > "${tmp}/original"
-
-  for script in full-obb-script-source full-obb-script-embedded; do
-    cp -- "${TEMPLATE_DIR}/${script}" "${tmp}/${script}"
-    mkdir -- "${tmp}/${script}.work"
-    (
-      cd -- "${tmp}/${script}.work"
-      export OBB_PATH="${ROOT_OBB}" TMPDIR="${tmp}/staging" NO_COLOR=1 LC_ALL=C
-      unset FORCE_COLOR
-      mkdir -- existing-directory 'parent dir'
-      cp "${tmp}/original" existing-directory/original
-      printf 'Generated by %s from %s\n' "${script}" "${tmp}" > "${tmp}/expected.output"
-
-      run_and_capture bash "${tmp}/${script}" -o existing-directory -v
-      assert_status 2
-      assert_equal "${CAPTURED_STDOUT}" ''
-      assert_str_contains "${CAPTURED_STDERR}" 'ERROR: Output path is a directory: existing-directory'
-      assert_str_not_contains "${CAPTURED_STDERR}" 'Exiting with status'
-      cmp -- existing-directory/original "${tmp}/original"
-
-      for output in -out 'parent dir/output file'; do
-        printf 'old contents\n' > "${output}"
-        run_and_capture bash "${tmp}/${script}" -o "${output}" -v
-        assert_status 0
-        assert_str_contains "${CAPTURED_STDOUT}" "Wrote output to ${output}"
-        assert_equal "${CAPTURED_STDERR}" ''
-        cmp -- "${output}" "${tmp}/expected.output"
-      done
-
-      output='parent dir/output file'
-      cp "${tmp}/original" "${output}"
-      assert_process_output 73 '' $'Injected move failure\n' \
-        env PATH="${tmp}/bin:${PATH}" STAGED_PATH_FILE="${tmp}/staged-path" bash "${tmp}/${script}" -o "${output}" -v
-      cmp -- "${output}" "${tmp}/original"
-      staged="$(<"${tmp}/staged-path")"
-      [[ -n ${staged} && ! -e ${staged} ]] || fail "Temporary output file was not removed: ${staged}"
-    )
-  done
+  run_and_capture env -u OBB_PATH bash "${script}" -h
+  assert_status 2
+  assert_equal "${CAPTURED_STDOUT}" ''
+  assert_str_contains "${CAPTURED_STDERR}" 'OBB_PATH=./octivi-bash-boilerplate'
 }
 
 test_no_vendored_runtime_assets() {
@@ -463,20 +263,13 @@ main() {
   require_command find || die 2 "Cannot find find"
   require_command grep || die 2 "Cannot find grep"
   require_command mktemp || die 2 "Cannot find mktemp"
-  [[ -x "${GENERATE_TEMPLATES}" ]] || die 2 "Cannot execute ${GENERATE_TEMPLATES}"
 
   init_tests
 
   run_test "no_vendored_runtime_assets" test_no_vendored_runtime_assets
-  run_test "generated_assets_are_up_to_date" test_generated_assets_are_up_to_date
-  run_test "source_changes_require_regeneration" test_source_changes_require_regeneration
   run_test "embedded_copies" test_embedded_copies
-  run_test "generator_comparison_error" test_generator_comparison_error
-  run_test "generator_versions" test_generator_versions
-  run_test "generator_update_failures" test_generator_update_failures
   run_test "templates_are_ready_and_runnable" test_templates_are_ready_and_runnable
   run_test "full_source_library_lookup" test_full_source_library_lookup
-  run_test "full_template_output_paths" test_full_template_output_paths
   run_test "no_hardcoded_system_paths_in_skill_guidance" test_no_hardcoded_system_paths_in_skill_guidance
 
   ok "Skill validation passed"

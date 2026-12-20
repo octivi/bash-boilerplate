@@ -20,6 +20,9 @@ init_release_test_repository() {
   git remote add origin "${root}/origin.git"
   cp -R -- "${__my_dir}/../scripts" "${__my_dir}/../skills" .
   cp -- "${OBB_FULL_TEMPLATE}" "${OBB_HEADER_TEMPLATE}" "${UPDATE_OBB}" "${__my_dir}/../README.md" .
+  mkdir tests
+  cp -- "${__my_dir}"/{check-embedded-obb,run,test_shell,test_yaml,validate-skills} tests/
+  cp -- "${__my_dir}/../install" .
   printf '# Changelog\n' > CHANGELOG.md
   git add .
   git commit --quiet -m 'Initial commit'
@@ -196,7 +199,7 @@ assert_release_published() {
   git show v1.2.3:CHANGELOG.md | cmp -s -- - "${root}/expected-changelog" || fail 'Published changelog differs'
   # shellcheck disable=SC2312
   git show v1.2.3:README.md | cmp -s -- - "${root}/expected-readme" || fail 'Published README differs'
-  ./scripts/generate-skill-templates --check --version v1.2.3
+  EXPECTED_TEMPLATE_VERSION=1.2.3 ./tests/check-embedded-obb
   actual=$(git status --porcelain --untracked-files=all)
   assert_equal "${actual}" ''
 }
@@ -392,7 +395,7 @@ test_existing_tag_validation() {
   for scenario in wrong-subject outdated-readme; do
     root="${TEST_DIR}/${scenario}"
     prepare_release_fixture "${root}"
-    ./scripts/generate-skill-templates --version v1.2.3
+    sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1''1.2.3/' skills/octivi-bash-boilerplate/assets/templates/*
     subject='chore: release v1.2.3'
     if [[ ${scenario} == wrong-subject ]]; then
       cp -- "${root}/expected-readme" README.md

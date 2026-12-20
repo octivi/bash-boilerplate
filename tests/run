@@ -55,6 +55,9 @@ main() {
   [[ -r "${OBB_FULL_TEMPLATE}" ]] || die 2 "Cannot read ${OBB_FULL_TEMPLATE}"
   [[ -r "${OBB_HEADER_TEMPLATE}" ]] || die 2 "Cannot read ${OBB_HEADER_TEMPLATE}"
 
+  bash -n "${OBB_FULL_TEMPLATE}"
+  bash -n "${OBB_HEADER_TEMPLATE}"
+
   init_tests
   run_library_tests
   run_updater_tests

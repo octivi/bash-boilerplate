@@ -37,11 +37,11 @@ jobs:
             run: ./tests/test_yaml
 
           - name: Validate embedded OBB blocks
-            run: ./tests/check-embedded-obb
-
-          - name: Validate skills
             env:
               EXPECTED_TEMPLATE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+            run: EXPECTED_TEMPLATE_VERSION="${EXPECTED_TEMPLATE_VERSION#v}" ./tests/check-embedded-obb
+
+          - name: Validate skills
             run: ./tests/validate-skills
 
   tests:

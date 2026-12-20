@@ -10,15 +10,15 @@
 #/ Update inlined Octivi Bash Boilerplate blocks in text files without NUL bytes.
 #/ Symbolic links are rejected. Changed files are replaced atomically.
 #/ Use a single writer per target. Edits made during an update can be lost.
-#/ Both sources are checked for Bash syntax, header strict mode and library main invocation.
+#/ Each BEGIN marker must specify variant=header or variant=full.
+#/ Sources are checked for readability and nonempty content. Local source content is your responsibility.
+#/ Download checksums detect corruption, but not simultaneous replacement of assets and checksums.
 #/ Paired STRIP sections are removed from the header.
 #/
 #/ Options:
 #/   -u, --use VERSION         Use release assets from X.Y.Z or vX.Y.Z (e.g. v1.3.0)
 #/                             Custom OBB_RELEASE_BASE_URL or OBB_REPO also accepts
 #/                             -prerelease and +build suffixes
-#/   --variant full|header
-#/                             Force target variant for all blocks
 #/   -h, --help                Show this help
 #/
 #/ Environment:
@@ -116,19 +116,8 @@ prepare_block_source() {
     error "Cannot prepare source (invalid strip markers or read/write error): ${source_file}"
     return 1
   fi
-  if ! bash -n "${payload}"; then
-    error "Invalid Bash syntax in source: ${source_file}"
-    return 1
-  fi
-
-  # Recognize the header and library using code shared by supported releases.
-  if [[ ${variant} == header ]]; then
-    if ! grep -Eq '^[[:blank:]]*set[[:blank:]]+(-euo[[:blank:]]+pipefail|-o[[:blank:]]+errexit[[:blank:]]+-o[[:blank:]]+nounset[[:blank:]]+-o[[:blank:]]+pipefail)([[:blank:]]|$)' "${payload}"; then
-      error "Incomplete header source (missing strict mode): ${source_file}"
-      return 1
-    fi
-  elif ! grep -Eq '^[[:blank:]]*main[[:blank:]]+"\$@"' "${payload}"; then
-    error "Incomplete full source (missing main invocation): ${source_file}"
+  if [[ ! -s ${payload} ]]; then
+    error "Empty source after stripping: ${source_file}"
     return 1
   fi
 
@@ -145,10 +134,9 @@ prepare_block_source() {
 
 prepare_marked_output() {
   local target="$1"
-  local requested_variant="$2"
   local line='' line_ending=''
-  local in_block=0 block_count=0
-  local marker_variant='' chosen_variant='' attribute=''
+  local block_count=0
+  local marker_variant='' attribute=''
   local -a attributes=()
 
   # Copy each outside line literally and replace complete marked blocks.
@@ -160,11 +148,10 @@ prepare_marked_output() {
     fi
 
     if [[ ${line} =~ ^#\ \>\>\>\ OBB:BEGIN($|[[:blank:]]) ]]; then
-      if (( in_block )); then
+      if [[ -n ${marker_variant} ]]; then
         error "File ${target}: nested OBB BEGIN marker is not supported"
         return 1
       fi
-      in_block=1
       block_count=$((block_count + 1))
       marker_variant=''
       IFS=$' \t' read -r -a attributes <<< "${line#\# >>> OBB:BEGIN}" || return 1
@@ -184,23 +171,21 @@ prepare_marked_output() {
           *) ;; # Other metadata is independent of the variant.
         esac
       done
-      chosen_variant="${requested_variant:-${marker_variant}}"
+      if [[ -z ${marker_variant} ]]; then
+        error "File ${target}: missing variant for marked OBB block #${block_count}; set variant=full|header in BEGIN marker"
+        return 1
+      fi
     elif [[ ${line} == '# <<< OBB:END' ]]; then
-      if (( !in_block )); then
+      if [[ -z ${marker_variant} ]]; then
         error "File ${target}: OBB END marker without matching BEGIN marker"
         return 1
       fi
-      if [[ -z ${chosen_variant} ]]; then
-        error "File ${target}: missing variant for marked OBB block #${block_count}; set variant=full|header in marker or pass --variant"
-        return 1
-      fi
-
-      if ! cat -- "${tmp_dir}/${chosen_variant}.block" || ! printf '%s' "${line_ending}"; then
+      if ! cat -- "${tmp_dir}/${marker_variant}.block" || ! printf '%s' "${line_ending}"; then
         error "Cannot build OBB block #${block_count} for ${target}"
         return 1
       fi
-      in_block=0
-    elif (( !in_block )); then
+      marker_variant=''
+    elif [[ -z ${marker_variant} ]]; then
       if ! printf '%s%s' "${line}" "${line_ending}"; then
         error "Cannot copy unchanged content from ${target}"
         return 1
@@ -208,7 +193,7 @@ prepare_marked_output() {
     fi
   done
 
-  if (( in_block )); then
+  if [[ -n ${marker_variant} ]]; then
     error "File ${target}: OBB BEGIN marker without matching END marker"
     return 1
   fi
@@ -219,8 +204,7 @@ prepare_marked_output() {
 
 process_marked_blocks() {
   local target="$1"
-  local requested_variant="$2"
-  local target_dir='' status=0
+  local target_dir='' status=0 content
 
   if [[ -L ${target} ]]; then
     error "Symbolic links are not supported: ${target}"
@@ -241,10 +225,14 @@ process_marked_blocks() {
     error "Cannot create temporary file for ${target}"
     return 1
   fi
-  # Read the target and write to the separate temporary file.
+  if ! content="$(cat -- "${target}" && printf '.')"; then
+    error "Cannot read file: ${target}"
+    return 1
+  fi
+  # Read the checked content and write to the separate temporary file.
   # The parser reports errors explicitly; a failed parse cannot reach the rename.
   # shellcheck disable=SC2310,SC2094
-  prepare_marked_output "${target}" "${requested_variant}" < "${target}" > "${tmp_out}" || return
+  prepare_marked_output "${target}" < <(printf '%s' "${content%.}") > "${tmp_out}" || return
 
   # Compare before copying metadata or replacing the target.
   cmp -s -- "${target}" "${tmp_out}" || status=$?
@@ -296,9 +284,8 @@ valid_release_version() {
 }
 
 main() {
-  local synopsis='Usage: octivi-bash-boilerplate-update [-u VERSION] [--variant full|header] <file> [file...]'
+  local synopsis='Usage: octivi-bash-boilerplate-update [-u VERSION] <file> [file...]'
   local requested_version=''
-  local requested_variant=''
   local source_name='local'
   local source_version='local'
   local source_dir="${__my_dir}"
@@ -310,7 +297,7 @@ main() {
   local total_count=0
   local base_url=''
   local command='' artifact=''
-  local -a commands=(awk bash cat cmp cp dirname grep mktemp mv rm)
+  local -a commands=(awk cat cmp cp dirname mktemp mv rm)
   declare -a targets=()
 
   while (( $# > 0 )); do
@@ -328,19 +315,6 @@ main() {
           return 2
         fi
         requested_version="$2"
-        shift 2
-        ;;
-      --variant)
-        if (( $# < 2 )); then
-          error "Missing value for $1"
-          usage "${synopsis}"
-          return 2
-        fi
-        if [[ $2 != full && $2 != header ]]; then
-          error "Invalid --variant value: '$2'. Expected full or header."
-          return 2
-        fi
-        requested_variant="$2"
         shift 2
         ;;
       -h|--help)
@@ -411,7 +385,7 @@ main() {
     rc=0
     # Inspect the per-file outcome before continuing with the next target.
     # shellcheck disable=SC2310
-    process_marked_blocks "${target}" "${requested_variant}" || rc=$?
+    process_marked_blocks "${target}" || rc=$?
     cleanup_target
 
     case "${rc}" in
