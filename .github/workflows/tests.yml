@@ -53,5 +53,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Prettier using mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: prettier
+
       - name: Run tests
         run: ./tests/run

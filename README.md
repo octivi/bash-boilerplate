@@ -573,9 +573,9 @@ The script first checks that the changelog starts with a unique, dated release e
 requested tag, containing release notes and defining exactly one visible, correct release link. Use
 `./scripts/release --check-changelog v1.4.0` to validate the entry independently. The script updates
 the release versions in the README examples, stamps the version in the skill templates' OBB
-markers and records those updates together with any pending changelog changes in a single release
+markers, formats README and changelog using `scripts/prettify`, and records those updates in a single release
 commit, `chore: release v1.4.0`. It creates an annotated tag on that commit and pushes `main` and
-the tag to `origin` atomically. If committing, tagging or pushing fails, resolve the Git error and
+the tag to `origin` atomically. If formatting, committing, tagging or pushing fails, resolve the error and
 rerun the same command. The script accepts pending generated updates for that tag and reuses an
 existing release commit or annotated tag when possible. Retry with an existing tag from a clean
 working tree with matching release commit subject, README examples and template versions. When

@@ -19,7 +19,7 @@ init_release_test_repository() {
   git config user.email 'release@example.invalid'
   git remote add origin "${root}/origin.git"
   cp -R -- "${__my_dir}/../scripts" "${__my_dir}/../skills" .
-  cp -- "${OBB_FULL_TEMPLATE}" "${OBB_HEADER_TEMPLATE}" "${UPDATE_OBB}" "${__my_dir}/../README.md" .
+  cp -- "${OBB_FULL_TEMPLATE}" "${OBB_HEADER_TEMPLATE}" "${UPDATE_OBB}" "${__my_dir}/../README.md" "${__my_dir}/../.prettierrc.yml" .
   mkdir tests
   cp -- "${__my_dir}"/{check-embedded-obb,run,test_shell,test_yaml,validate-skills} tests/
   cp -- "${__my_dir}/../install" .
@@ -165,11 +165,14 @@ prepare_release_fixture() {
 [1.2.2]: https://github.com/octivi/bash-boilerplate/releases/tag/v1.2.2
 NOTES
   # Keep the expected release contents outside the working tree.
+  ./scripts/prettify CHANGELOG.md > /dev/null
   cp -- CHANGELOG.md "$1/expected-changelog"
+  # pipefail also propagates a failed sed.
+  # shellcheck disable=SC2312
   sed -e '/^release_version=/s/=.*/=1.2.3/' \
     -e '/^    release_version:/s/: .*/: 1.2.3/' \
     -e '/^# >>> OBB:BEGIN variant=full source=github version=/s/version=.*/version=1.2.3/' \
-    README.md > "$1/expected-readme"
+    README.md | prettier --stdin-filepath README.md > "$1/expected-readme"
 }
 
 assert_release_refused() {
@@ -371,6 +374,27 @@ test_retry_after_rejected_commit() {
   assert_equal "${actual}" "${original_head}"
 }
 
+test_retry_after_formatting_release_files() {
+  local root="${TEST_DIR}" actual
+  prepare_release_fixture "${root}"
+  printf '\n## Formatting test\n\n-    Example.\n' >> README.md
+  git add README.md
+  git commit --quiet -m 'Unformatted README'
+  printf '\n## Formatting test\n\n- Example.\n' >> "${root}/expected-readme"
+  sed -i 's/^- <!-- Issue context/-    <!-- Issue context/' CHANGELOG.md
+  git add CHANGELOG.md
+  printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  run_and_capture ./scripts/release v1.2.3
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" 'Commit failed'
+  actual=$(git status --short -- CHANGELOG.md)
+  assert_equal "${actual}" 'MM CHANGELOG.md'
+  cmp -s -- README.md "${root}/expected-readme" || fail 'README was not formatted'
+  rm -- .git/hooks/pre-commit
+  assert_release_published "${root}"
+}
+
 test_retry_after_failed_tag() {
   local root="${TEST_DIR}" commit actual
   prepare_release_fixture "${root}"
@@ -513,6 +537,7 @@ run_release_tests() {
   run_test test_release_pending_readme
   run_test test_release_unrelated_changes
   run_test test_retry_after_rejected_commit
+  run_test test_retry_after_formatting_release_files
   run_test test_retry_after_failed_tag
   run_test test_existing_tag_validation
   run_test test_retry_after_rejected_push
