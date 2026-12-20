@@ -329,7 +329,7 @@ test_missing_update_commands() {
   mkdir -- "${tmp}/bin"
   create_update_targets "${tmp}"
 
-  for command in bash basename dirname sed; do
+  for command in bash dirname sed; do
     tool_path=$(command -v "${command}")
     ln -s -- "${tool_path}" "${tmp}/bin/${command}"
   done

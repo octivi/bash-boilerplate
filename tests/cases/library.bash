@@ -9,26 +9,30 @@
 # Maintained by Octivi's DevOps team (https://octivi.com/devops)
 
 test_header_directory_resolution() {
-  local tmp="${TEST_DIR}"
-  local script_path=''
+  local tmp="${TEST_DIR}" script_path expected
   mkdir -p "${tmp}/work/-scripts with spaces" "${tmp}/search/-scripts with spaces"
-  cp "${OBB_HEADER_TEMPLATE}" "${tmp}/work/-scripts with spaces/probe"
-  cat <<'EOF' >> "${tmp}/work/-scripts with spaces/probe"
-printf '%s\n' "${__my_dir}"
+  cp "${OBB_HEADER_TEMPLATE}" "${tmp}/work/-scripts with spaces/-my script"
+  cat <<'EOF' >> "${tmp}/work/-scripts with spaces/-my script"
+printf 'name=%s\ndir=%s\npath=%s\nargs=%s\n' "${__my_name}" "${__my_dir}" "${__my_path}" "${__my_args}"
 EOF
+  expected=$'name=-my script\ndir='"${tmp}/work/-scripts with spaces"$'\npath='"${tmp}/work/-scripts with spaces/-my script"$'\nargs=one two words'
 
   (
     cd -- "${tmp}/work"
-    for script_path in '-scripts with spaces/probe' './-scripts with spaces/probe' "${tmp}/work/-scripts with spaces/probe"; do
-      run_and_capture env CDPATH="${tmp}/search:." bash -- "${script_path}"
-      assert_status "0"
-      assert_equal "${CAPTURED_STDOUT}" "${tmp}/work/-scripts with spaces"
+    for script_path in '-scripts with spaces/-my script' './-scripts with spaces/-my script' "${tmp}/work/-scripts with spaces/-my script"; do
+      run_and_capture env CDPATH="${tmp}/search:." bash -- "${script_path}" one 'two words'
+      assert_status 0
+      assert_equal "${CAPTURED_STDOUT}" "${expected}"
       assert_equal "${CAPTURED_STDERR}" ''
     done
     cd -- '-scripts with spaces'
-    run_and_capture env CDPATH="${tmp}/search:." bash probe
-    assert_status "0"
-    assert_equal "${CAPTURED_STDOUT}" "${tmp}/work/-scripts with spaces"
+    run_and_capture env CDPATH="${tmp}/search:." bash -- '-my script' one 'two words'
+    assert_status 0
+    assert_equal "${CAPTURED_STDOUT}" "${expected}"
+    assert_equal "${CAPTURED_STDERR}" ''
+    run_and_capture env CDPATH="${tmp}/search:." bash -c 'source "$1" one "two words"' _ './-my script'
+    assert_status 0
+    assert_equal "${CAPTURED_STDOUT}" "${expected}"
     assert_equal "${CAPTURED_STDERR}" ''
   )
 }

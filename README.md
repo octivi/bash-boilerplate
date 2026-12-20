@@ -75,15 +75,15 @@ installer.
 
 ## Requirements
 
-- **Header and full library:** Bash 4.4 or newer. The header uses `basename` and `dirname` when
+- **Header and full library:** Bash 4.4 or newer. The header uses `dirname` when
   running a script file. The full library also uses `sed` when extracting help from a file.
 - Spinner animation requires a controlling terminal and support for opening a process substitution
   pipe in read/write mode, as on Linux. Timing uses Bash builtins and one short-lived Bash subprocess
   per spinner.
-- **Updater:** Bash 4.4 or newer, GNU coreutils (`basename`, `dirname`, `cat`, `cp`, `mktemp`,
+- **Updater:** Bash 4.4 or newer, GNU coreutils (`dirname`, `cat`, `cp`, `mktemp`,
   `mv`, `rm`), `awk` and `cmp` (from diffutils), plus `sed` for help from a script file.
   In particular, it uses GNU `cp --attributes-only --preserve=mode,ownership,xattr` and `mv -T`.
-- **Installer:** Bash 4.4 or newer, `cmp` (from diffutils) and GNU coreutils (`basename`, `dirname`, `install`,
+- **Installer:** Bash 4.4 or newer, `cmp` (from diffutils) and GNU coreutils (`dirname`, `install`,
   `mktemp`, `rm`, `sha256sum`), including `install -T`. Installation
   also requires permission to write to `/usr/local/share`, using `sudo` when run as a non-root user.
 - **Downloading releases:** `curl` with support for the download URL scheme (HTTPS for GitHub)
