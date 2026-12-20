@@ -10,7 +10,7 @@
 
 prepare_installer_fixture() {
   local tmp="${TEST_DIR}"
-  local release_dir="${tmp}/release/v9.9.9" older_release_dir="${tmp}/release/v9.9.8"
+  local release_dir="${tmp}/release/v2.0.1" older_release_dir="${tmp}/release/v2.0.0"
   local asset='' physical_tmp=''
   mkdir -p "${tmp}/bin" "${tmp}/dest" "${tmp}/staging"
   create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header octivi-bash-boilerplate-update
@@ -39,7 +39,7 @@ set -euo pipefail
 printf 'curl\n' >> "${CURL_LOG}"
 if [[ ${*: -1} == */releases/latest ]]; then
   printf 'latest\n' >> "${LATEST_LOG}"
-  printf '%s' 'https://github.com/octivi/bash-boilerplate/releases/tag/v9.9.9'
+  printf '%s' 'https://github.com/octivi/bash-boilerplate/releases/tag/v2.0.1'
 else
   args=()
   for arg in "$@"; do
@@ -106,7 +106,7 @@ assert_installed_release() {
 test_installer_help() {
   local tmp="${TEST_DIR}" option version
   prepare_installer_fixture
-  for version in invalid 9.9.9 latest; do
+  for version in invalid 2.0.1 latest; do
     for option in -h --help; do
       run_and_capture env OBB_VERSION="${version}" bash "${tmp}/install" "${option}"
       assert_status 0
@@ -135,12 +135,12 @@ test_installer_help() {
 
 test_installer_validates_downloads() {
   local tmp="${TEST_DIR}"
-  local release_dir="${tmp}/release/v9.9.9"
+  local release_dir="${tmp}/release/v2.0.1"
   local invalid_case='' entries='' asset=octivi-bash-boilerplate-update
   prepare_installer_fixture
 
   local version
-  for version in invalid v9.9.9 9.9 9.9.9-rc.1 9.9.9+build; do
+  for version in invalid v2.0.1 2.0 2.0.1-rc.1 2.0.1+build; do
     run_and_capture env OBB_VERSION="${version}" bash "${tmp}/install"
     assert_status 2
     assert_str_contains "${CAPTURED_STDERR}" "Invalid release version: ${version}"
@@ -150,8 +150,9 @@ test_installer_validates_downloads() {
 
   # Corrupt the last artifact or its manifest to prove all checks precede any write.
   cp "${release_dir}/${asset}.sha256sum" "${tmp}/valid.sha256sum"
+  cp "${tmp}/valid.sha256sum" "${release_dir}/${asset}.sha256"
   cp "${release_dir}/${asset}" "${tmp}/valid-asset"
-  for invalid_case in foreign-name multiple-records wrong-hash uppercase binary no-lf empty missing-manifest old-manifest empty-asset bad-syntax; do
+  for invalid_case in foreign-name multiple-records wrong-hash uppercase binary no-lf empty missing-manifest empty-asset bad-syntax; do
     cp "${tmp}/valid.sha256sum" "${release_dir}/${asset}.sha256sum"
     cp "${tmp}/valid-asset" "${release_dir}/${asset}"
     case "${invalid_case}" in
@@ -163,7 +164,6 @@ test_installer_validates_downloads() {
       no-lf) truncate -s -1 "${release_dir}/${asset}.sha256sum" ;;
       empty) : > "${release_dir}/${asset}.sha256sum" ;;
       missing-manifest) rm "${release_dir}/${asset}.sha256sum" ;;
-      old-manifest) mv "${release_dir}/${asset}.sha256sum" "${release_dir}/${asset}.sha256" ;;
       empty-asset|bad-syntax)
         : > "${release_dir}/${asset}"
         if [[ ${invalid_case} == bad-syntax ]]; then
@@ -173,7 +173,7 @@ test_installer_validates_downloads() {
         ;;
       *) fail "Unknown installer test case: ${invalid_case}" ;;
     esac
-    run_and_capture env OBB_VERSION=9.9.9 bash < "${tmp}/install"
+    run_and_capture env OBB_VERSION=2.0.1 bash < "${tmp}/install"
     [[ ${CAPTURED_STATUS} != 0 ]] || fail "Installer accepted ${invalid_case}"
     assert_str_not_contains "${CAPTURED_STDOUT}" ' installed.'
     [[ ! -s ${INSTALL_LOG} ]] || fail "Installer wrote files with ${invalid_case}"
@@ -190,16 +190,16 @@ test_installer_from_local_file_url() {
 
   run_and_capture bash -o pipefail -c '"${REAL_CURL}" -fsSL "$1" | bash' _ "file://${tmp}/install"
   assert_status 0
-  assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 9.9.9 installed.'
+  assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 2.0.1 installed.'
   assert_str_not_contains "${CAPTURED_STDOUT}" ': OK'
   assert_str_contains "${CAPTURED_STDOUT}" "Updater: ${INSTALL_DEST}/octivi-bash-boilerplate-update"
-  assert_installed_release "${RELEASE_ROOT}/v9.9.9"
+  assert_installed_release "${RELEASE_ROOT}/v2.0.1"
   assert_equal "$(<"${LATEST_LOG}")" latest
 
-  run_and_capture env OBB_VERSION=9.9.8 bash < "${tmp}/install"
+  run_and_capture env OBB_VERSION=2.0.0 bash < "${tmp}/install"
   assert_status 0
-  assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 9.9.8 installed.'
-  assert_installed_release "${RELEASE_ROOT}/v9.9.8"
+  assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 2.0.0 installed.'
+  assert_installed_release "${RELEASE_ROOT}/v2.0.0"
   assert_equal "$(<"${LATEST_LOG}")" latest
 }
 
@@ -207,14 +207,14 @@ test_installer_rejects_collisions() {
   local tmp="${TEST_DIR}"
   local last_asset=octivi-bash-boilerplate-update asset='' collision='' link_target='' actual_link='' entries=''
   prepare_installer_fixture
-  cp -- "${RELEASE_ROOT}/v9.9.8/octivi-bash-boilerplate" "${RELEASE_ROOT}/v9.9.8/octivi-bash-boilerplate-header" "${INSTALL_DEST}/"
+  cp -- "${RELEASE_ROOT}/v2.0.0/octivi-bash-boilerplate" "${RELEASE_ROOT}/v2.0.0/octivi-bash-boilerplate-header" "${INSTALL_DEST}/"
 
   # A collision in the last path must be detected before the first write.
   for collision in directory symlink dangling-symlink; do
     case "${collision}" in
       directory) mkdir "${INSTALL_DEST}/${last_asset}" ;;
       symlink|dangling-symlink)
-        link_target="${RELEASE_ROOT}/v9.9.8/${last_asset}"
+        link_target="${RELEASE_ROOT}/v2.0.0/${last_asset}"
         if [[ ${collision} == dangling-symlink ]]; then
           link_target="${tmp}/missing"
         fi
@@ -222,13 +222,13 @@ test_installer_rejects_collisions() {
         ;;
       *) fail "Unknown collision: ${collision}" ;;
     esac
-    run_and_capture env OBB_VERSION=9.9.9 bash "${tmp}/install"
+    run_and_capture env OBB_VERSION=2.0.1 bash "${tmp}/install"
     assert_status 1
     assert_str_contains "${CAPTURED_STDERR}" "Invalid installation path: ${INSTALL_DEST}/${last_asset}"
     assert_str_not_contains "${CAPTURED_STDOUT}" ' installed.'
     [[ ! -s ${INSTALL_LOG} ]] || fail "Installer wrote files with ${collision}"
     for asset in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
-      cmp -s "${RELEASE_ROOT}/v9.9.8/${asset}" "${INSTALL_DEST}/${asset}" || fail "Collision changed ${asset}"
+      cmp -s "${RELEASE_ROOT}/v2.0.0/${asset}" "${INSTALL_DEST}/${asset}" || fail "Collision changed ${asset}"
     done
     if [[ ${collision} == directory ]]; then
       rmdir "${INSTALL_DEST}/${last_asset}"
@@ -246,7 +246,7 @@ test_installer_retries_failed_write() {
   local tmp="${TEST_DIR}"
   local asset='' entries=''
   prepare_installer_fixture
-  run_and_capture env OBB_VERSION=9.9.8 bash "${tmp}/install"
+  run_and_capture env OBB_VERSION=2.0.0 bash "${tmp}/install"
   assert_status 0
   : > "${INSTALL_LOG}"
 
@@ -254,21 +254,21 @@ test_installer_retries_failed_write() {
   assert_status 73
   assert_str_not_contains "${CAPTURED_STDOUT}" ' installed.'
   assert_str_contains "${CAPTURED_STDERR}" "Cannot install ${INSTALL_DEST}/octivi-bash-boilerplate-header"
-  assert_str_contains "${CAPTURED_STDERR}" 'curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v9.9.9/install | OBB_VERSION=9.9.9 bash'
+  assert_str_contains "${CAPTURED_STDERR}" 'curl -fsSL https://github.com/octivi/bash-boilerplate/releases/download/v2.0.1/install | OBB_VERSION=2.0.1 bash'
   assert_equal "$(<"${INSTALL_LOG}")" "${INSTALL_DEST}/octivi-bash-boilerplate"$'\n'"${INSTALL_DEST}/octivi-bash-boilerplate-header"
-  cmp -s "${RELEASE_ROOT}/v9.9.9/octivi-bash-boilerplate" "${INSTALL_DEST}/octivi-bash-boilerplate" || fail 'First write was not completed'
+  cmp -s "${RELEASE_ROOT}/v2.0.1/octivi-bash-boilerplate" "${INSTALL_DEST}/octivi-bash-boilerplate" || fail 'First write was not completed'
   for asset in octivi-bash-boilerplate-header octivi-bash-boilerplate-update; do
-    cmp -s "${RELEASE_ROOT}/v9.9.8/${asset}" "${INSTALL_DEST}/${asset}" || fail "Failed write changed ${asset}"
+    cmp -s "${RELEASE_ROOT}/v2.0.0/${asset}" "${INSTALL_DEST}/${asset}" || fail "Failed write changed ${asset}"
   done
   entries="$(ls -A "${TMPDIR}")"
   assert_equal "${entries}" ''
 
-  run_and_capture env OBB_VERSION=9.9.9 bash "${tmp}/install"
+  run_and_capture env OBB_VERSION=2.0.1 bash "${tmp}/install"
   assert_status 0
-  assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 9.9.9 installed.'
+  assert_str_contains "${CAPTURED_STDOUT}" 'Octivi Bash Boilerplate 2.0.1 installed.'
   assert_str_not_contains "${CAPTURED_STDOUT}" ': OK'
   assert_str_contains "${CAPTURED_STDOUT}" "Updater: ${INSTALL_DEST}/octivi-bash-boilerplate-update"
-  assert_installed_release "${RELEASE_ROOT}/v9.9.9"
+  assert_installed_release "${RELEASE_ROOT}/v2.0.1"
   assert_equal "$(<"${LATEST_LOG}")" latest
 }
 

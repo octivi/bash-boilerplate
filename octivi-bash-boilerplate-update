@@ -20,7 +20,7 @@
 #/ Paired STRIP sections are removed from the header.
 #/
 #/ Options:
-#/   -u, --use VERSION         Use release assets from X.Y.Z (e.g. 1.3.0)
+#/   -u, --use VERSION         Use release assets from X.Y.Z (e.g. 2.0.0)
 #/   -h, --help                Show this help
 #/
 #/ Environment:

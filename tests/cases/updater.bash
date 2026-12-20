@@ -12,7 +12,7 @@ test_help_shows_variant_values() {
   run_and_capture "${UPDATE_OBB}" --help
   assert_status "0"
   assert_str_contains "${CAPTURED_STDERR}" "variant=header or variant=full"
-  assert_str_contains "${CAPTURED_STDERR}" 'e.g. 1.3.0'
+  assert_str_contains "${CAPTURED_STDERR}" 'e.g. 2.0.0'
   assert_str_contains "${CAPTURED_STDERR}" 'text files without NUL bytes'
   assert_str_contains "${CAPTURED_STDERR}" '-- -file'
   assert_str_contains "${CAPTURED_STDERR}" 'Edits made during an update can be lost.'
@@ -328,19 +328,19 @@ EOF
       missing) options=(-u) ;;
       empty) options=(--use '') ;;
       next-option) options=(--use --help) ;;
-      invalid-version) options=(--use v1.3.0/../v1.2.0) ;;
+      invalid-version) options=(--use v2.0.0/../v1.2.0) ;;
       unknown-option) options=(--bad) ;;
-      prefixed) options=(--use v1.3.0) ;;
-      short-version) options=(--use 1.3) ;;
-      official-suffix) options=(--use 1.3.0-rc.1) ;;
-      repeated-use) options=(-u latest --use v1.3.0) ;;
+      prefixed) options=(--use v2.0.0) ;;
+      short-version) options=(--use 2.0) ;;
+      official-suffix) options=(--use 2.0.0-rc.1) ;;
+      repeated-use) options=(-u latest --use v2.0.0) ;;
       custom-suffix)
         OBB_RELEASE_BASE_URL="file://${tmp}"
-        options=(--use 1.3.0-rc.1)
+        options=(--use 2.0.0-rc.1)
         ;;
       custom-build)
         OBB_RELEASE_BASE_URL="file://${tmp}"
-        options=(--use 1.3.0+build)
+        options=(--use 2.0.0+build)
         ;;
       *) fail "Unknown option test case: ${scenario}" ;;
     esac
@@ -390,7 +390,7 @@ test_missing_update_commands() {
     ln -s -- "${tool_path}" "${tmp}/bin/${command}"
   done
   run_and_capture env PATH="${tmp}/bin" OBB_RELEASE_BASE_URL="file://${tmp}" \
-    "${UPDATE_OBB}" --use 1.3.0 "${tmp}/header.sh"
+    "${UPDATE_OBB}" --use 2.0.0 "${tmp}/header.sh"
   assert_status 1
   assert_str_contains "${CAPTURED_STDERR}" 'Cannot find curl'
   assert_update_targets_unchanged "${tmp}"
@@ -399,7 +399,7 @@ test_missing_update_commands() {
   printf '#!/usr/bin/env bash\nexit 99\n' > "${tmp}/bin/curl"
   chmod +x "${tmp}/bin/curl"
   run_and_capture env PATH="${tmp}/bin" OBB_RELEASE_BASE_URL="file://${tmp}" \
-    "${UPDATE_OBB}" --use 1.3.0 "${tmp}/header.sh"
+    "${UPDATE_OBB}" --use 2.0.0 "${tmp}/header.sh"
   assert_status 1
   assert_str_contains "${CAPTURED_STDERR}" 'Cannot find sha256sum'
   assert_update_targets_unchanged "${tmp}"
@@ -504,29 +504,29 @@ test_nested_begin_marker_fails() {
 
 test_release_assets_from_local_file_url() {
   local tmp="${TEST_DIR}" option=''
-  local release_dir="${tmp}/release/v1.3.0"
+  local release_dir="${tmp}/release/v2.0.0"
   export OBB_RELEASE_BASE_URL="file://${tmp}/release"
   create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
 
   for option in -u --use; do
     create_update_targets "${tmp}"
-    run_and_capture "${UPDATE_OBB}" "${tmp}/header.sh" "${option}" 1.3.0 "${tmp}/full.sh"
+    run_and_capture "${UPDATE_OBB}" "${tmp}/header.sh" "${option}" 2.0.0 "${tmp}/full.sh"
     assert_status 0
-    assert_file_contains "${tmp}/header.sh" '# >>> OBB:BEGIN variant=header source=github version=1.3.0'
-    assert_file_contains "${tmp}/full.sh" '# >>> OBB:BEGIN variant=full source=github version=1.3.0'
+    assert_file_contains "${tmp}/header.sh" '# >>> OBB:BEGIN variant=header source=github version=2.0.0'
+    assert_file_contains "${tmp}/full.sh" '# >>> OBB:BEGIN variant=full source=github version=2.0.0'
     assert_str_contains "${CAPTURED_STDOUT}" 'SUMMARY total=2 updated=2 skipped=0 failed=0'
   done
 
   cp -- "${tmp}/full.original" "${tmp}/full.sh"
-  run_and_capture bash -s -- -u 1.3.0 "${tmp}/full.sh" < "${UPDATE_OBB}"
+  run_and_capture bash -s -- -u 2.0.0 "${tmp}/full.sh" < "${UPDATE_OBB}"
   assert_status 0
-  assert_file_contains "${tmp}/full.sh" '# >>> OBB:BEGIN variant=full source=github version=1.3.0'
+  assert_file_contains "${tmp}/full.sh" '# >>> OBB:BEGIN variant=full source=github version=2.0.0'
 }
 
 test_invalid_update_downloads() {
   local tmp="${TEST_DIR}" invalid_case=''
   local asset=octivi-bash-boilerplate-header
-  local release_dir="${tmp}/release/v1.3.0"
+  local release_dir="${tmp}/release/v2.0.0"
   local manifest="${release_dir}/${asset}.sha256sum"
   create_local_release "${release_dir}" octivi-bash-boilerplate "${asset}"
   create_update_targets "${tmp}"
@@ -534,13 +534,15 @@ test_invalid_update_downloads() {
   cp -- "${release_dir}/${asset}" "${tmp}/valid-asset"
   export OBB_RELEASE_BASE_URL="file://${tmp}/release"
 
+  # A valid legacy checksum cannot substitute for a missing or invalid canonical manifest.
+  cp -- "${tmp}/valid.sha256sum" "${release_dir}/${asset}.sha256"
+
   # Damage the last artifact or its manifest after preparing a valid full library.
-  for invalid_case in missing-manifest old-manifest foreign-name multiple-records wrong-hash malformed-hash uppercase binary no-lf empty extra-blank-line tampered-asset; do
+  for invalid_case in missing-manifest foreign-name multiple-records wrong-hash malformed-hash uppercase binary no-lf empty extra-blank-line tampered-asset; do
     cp -- "${tmp}/valid.sha256sum" "${manifest}"
     cp -- "${tmp}/valid-asset" "${release_dir}/${asset}"
     case "${invalid_case}" in
       missing-manifest) rm -- "${manifest}" ;;
-      old-manifest) mv -- "${manifest}" "${release_dir}/${asset}.sha256" ;;
       foreign-name)
         cp -- "${release_dir}/octivi-bash-boilerplate.sha256sum" "${manifest}"
         printf '\n# Corrupted asset\n' >> "${release_dir}/${asset}"
@@ -557,12 +559,27 @@ test_invalid_update_downloads() {
       *) fail "Unknown download test case: ${invalid_case}" ;;
     esac
 
-    run_and_capture "${UPDATE_OBB}" -u 1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
+    run_and_capture "${UPDATE_OBB}" -u 2.0.0 "${tmp}/full.sh" "${tmp}/header.sh"
     assert_status 1
     assert_equal "${CAPTURED_STDOUT}" ''
     assert_str_contains "${CAPTURED_STDERR}" "${asset}.sha256sum"
     assert_update_targets_unchanged "${tmp}"
   done
+}
+
+test_legacy_release_is_unsupported() {
+  local tmp="${TEST_DIR}" asset
+  local release_dir="${tmp}/release/v1.3.0"
+  create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
+  for asset in octivi-bash-boilerplate octivi-bash-boilerplate-header; do
+    mv -- "${release_dir}/${asset}.sha256sum" "${release_dir}/${asset}.sha256"
+  done
+  create_update_targets "${tmp}"
+  run_and_capture env OBB_RELEASE_BASE_URL="file://${tmp}/release" \
+    "${UPDATE_OBB}" -u 1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
+  assert_status 1
+  assert_str_contains "${CAPTURED_STDERR}" '.sha256sum'
+  assert_update_targets_unchanged "${tmp}"
 }
 
 test_invalid_update_sources() {
@@ -601,12 +618,12 @@ test_invalid_update_sources() {
   done
 
   # A correctly checksummed download must still pass source validation.
-  local release_dir="${tmp}/release/v1.3.0"
+  local release_dir="${tmp}/release/v2.0.0"
   create_local_release "${release_dir}" octivi-bash-boilerplate octivi-bash-boilerplate-header
   printf '# OBB:STRIP-BEGIN\n' >> "${release_dir}/octivi-bash-boilerplate-header"
   (cd -- "${release_dir}" && sha256sum octivi-bash-boilerplate-header > octivi-bash-boilerplate-header.sha256sum)
   run_and_capture env OBB_RELEASE_BASE_URL="file://${tmp}/release" \
-    "${UPDATE_OBB}" --use 1.3.0 "${tmp}/full.sh" "${tmp}/header.sh"
+    "${UPDATE_OBB}" --use 2.0.0 "${tmp}/full.sh" "${tmp}/header.sh"
   assert_status 1
   assert_equal "${CAPTURED_STDOUT}" ''
   assert_str_contains "${CAPTURED_STDERR}" 'Cannot prepare source'
@@ -672,6 +689,7 @@ run_updater_tests() {
   run_test test_nested_begin_marker_fails
   run_test test_release_assets_from_local_file_url
   run_test test_invalid_update_downloads
+  run_test test_legacy_release_is_unsupported
   run_test test_invalid_update_sources
   run_test test_update_source_variations
   run_test test_unreadable_target_file_fails

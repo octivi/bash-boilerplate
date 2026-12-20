@@ -334,7 +334,7 @@ The local source author is responsible for its contents. CI checks Bash syntax a
 Checksums detect corrupted downloads but cannot protect against simultaneous replacement of an asset
 and its checksum.
 
-The installer and updater take three dot-separated decimal numbers, for example `1.3.0`.
+The installer and updater take three dot-separated decimal numbers, for example `2.0.0`.
 Use `OBB_RELEASE_BASE_URL` to override the updater's default release download URL.
 Release tags and download URLs use the `v` prefix. Versions in CLI arguments, environment
 variables and markers use `X.Y.Z`.
