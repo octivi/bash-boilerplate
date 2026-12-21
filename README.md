@@ -525,20 +525,32 @@ share a version. The checker reads repository files without executing them and i
 and data under `tests/fixtures/`. Test cases live in `tests/cases/`, so `tests/run` can be updated
 like any other script containing an OBB header.
 
-Run the remaining repository checks from its root.
+## Developer tools
+
+Install the pinned development tools with [mise](https://mise.jdx.dev/).
 
 ```bash
-./tests/run
-./tests/test_shell
-./tests/test_yaml
+mise install
 ```
 
-Both linters default to the current directory and accept explicit paths, such as
+`mise install` also installs the [Lefthook](https://lefthook.dev/) Git hooks for the repository,
+including linked worktrees. The pre-commit hook runs all linters, and the pre-push hook runs all
+linters and functional tests. Keep `mise` on your `PATH` when running Git.
+
+Run the same checks as GitHub Actions manually:
+
+```bash
+mise run lint
+mise run test
+mise run check
+```
+
+The linters default to the current directory and accept explicit paths, such as
 `./tests/test_shell skills/octivi-bash-boilerplate` and `./tests/test_yaml .github/workflows`.
 
 ## Dependency updates
 
-Development tools (Prettier, ShellCheck and yamllint) are pinned in `mise.toml`. The
+Development tools are pinned in `mise.toml`. The
 [mise-upgrade workflow](.github/workflows/mise-upgrade.yml) checks for updates weekly and opens a
 pull request with updated pins. Dependabot checks GitHub Actions weekly.
 

@@ -30,6 +30,7 @@ header_count=0
 full_count=0
 errors=0
 template_version="${EXPECTED_TEMPLATE_VERSION:-}"
+template_version="${template_version#v}"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2

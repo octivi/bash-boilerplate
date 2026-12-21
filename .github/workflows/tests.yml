@@ -5,6 +5,7 @@
 #
 # This file is part of the configuration created by Octivi's DevOps team.
 # Details at https://octivi.com/devops
+
 name: Tests
 
 'on':
@@ -13,6 +14,9 @@ name: Tests
       - '**'
   pull_request:
   workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   linters:
@@ -24,31 +28,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install tools using mise
+      - name: Install lint tools using mise
         uses: jdx/mise-action@v5
         with:
-          install_args: prettier shellcheck yamllint
+          install_args: node prettier shellcheck yamllint
 
-      - parallel:
-          - name: Validate Shell scripts (Shellcheck)
-            run: ./tests/test_shell
-
-          - name: Validate YAML files (Yamllint)
-            run: ./tests/test_yaml
-
-          - name: Validate formatting (Prettier)
-            run: ./tests/test_prettify
-
-          - name: Validate embedded OBB blocks
-            env:
-              EXPECTED_TEMPLATE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-            run: EXPECTED_TEMPLATE_VERSION="${EXPECTED_TEMPLATE_VERSION#v}" ./tests/check-embedded-obb
-
-          - name: Validate skills
-            run: ./tests/validate-skills
+      - name: Run linters
+        env:
+          EXPECTED_TEMPLATE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: mise run lint
 
   tests:
-    name: Run tests
+    name: Run functional tests
     runs-on: ubuntu-slim
     steps:
       - name: Check out repository code
@@ -56,10 +47,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Prettier using mise
+      - name: Install test tools using mise
         uses: jdx/mise-action@v5
         with:
-          install_args: prettier
+          install_args: node prettier
 
-      - name: Run tests
-        run: ./tests/run
+      - name: Run functional tests
+        run: mise run test

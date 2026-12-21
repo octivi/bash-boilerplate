@@ -10,7 +10,7 @@
 
 init_release_test_repository() {
   local root="$1"
-  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  isolate_git_fixture
   mkdir -p -- "${root}/checkout"
   git init --quiet --initial-branch=main --bare "${root}/origin.git"
   cd -- "${root}/checkout"

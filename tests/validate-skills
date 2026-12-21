@@ -74,7 +74,7 @@ test_embedded_copies() {
   local -a stale=() stale_scripts=()
 
   # Copy only the checker, its canonical inputs and the expected scripts into a small repository.
-  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  isolate_git_fixture
   mkdir -- "${checkout}"
   (cd -- "${__my_dir}/.." && cp -p --parents -- octivi-bash-boilerplate{,-header} \
     tests/check-embedded-obb "${header_files[@]}" "${checkout}/")
@@ -85,6 +85,7 @@ test_embedded_copies() {
   # Version stamps must agree across the four markers and match an explicit expectation.
   sed -i -E 's/^(# >>> OBB:BEGIN .* version=)[^[:space:]]+$/\1''9.9.9/' "${checkout}/${templates}/"*
   EXPECTED_TEMPLATE_VERSION=9.9.9 assert_embedded_check "${checkout}" 0
+  EXPECTED_TEMPLATE_VERSION=v9.9.9 assert_embedded_check "${checkout}" 0
   EXPECTED_TEMPLATE_VERSION=9.9.8 assert_embedded_check "${checkout}" 1 \
     "${templates}/header-only-script (variant=header)" "${templates}/full-obb-script-source (variant=header)" \
     "${templates}/full-obb-script-embedded (variant=header)" "${templates}/full-obb-script-embedded (variant=full)"

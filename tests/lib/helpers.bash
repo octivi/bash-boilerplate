@@ -80,6 +80,16 @@ assert_file_not_contains() {
   esac
 }
 
+# Keep temporary repositories independent of the Git hook's repository and index.
+isolate_git_fixture() {
+  local git_var git_vars
+  git_vars=$(git rev-parse --local-env-vars)
+  while IFS= read -r git_var; do
+    unset "${git_var}"
+  done <<< "${git_vars}"
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+}
+
 init_tests() {
   TEST_ROOT="$(mktemp -d)"
   readonly TEST_ROOT
