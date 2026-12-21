@@ -34,5 +34,4 @@ When reporting, please include as much context as possible:
 
 ## Security Updates
 
-Security fixes are released exclusively for the 2.x series. Users should upgrade to the latest 2.x
-release.
+Security fixes are released exclusively for the 2.x series.
