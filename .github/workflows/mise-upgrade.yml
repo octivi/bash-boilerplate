@@ -54,5 +54,5 @@ jobs:
             Automated upgrade of mise tools.
           add-paths: mise.toml
           labels: |
-            automation
-            maintenance
+            dependencies
+            mise
