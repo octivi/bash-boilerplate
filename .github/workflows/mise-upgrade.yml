@@ -48,8 +48,8 @@ jobs:
         with:
           branch: mise-upgrade
           delete-branch: true
-          commit-message: 'chore: upgrade mise tools'
-          title: Upgrade mise tools
+          commit-message: 'chore(deps): upgrade mise tools'
+          title: 'chore(deps): upgrade mise tools'
           body: |
             Automated upgrade of mise tools.
           add-paths: mise.toml
